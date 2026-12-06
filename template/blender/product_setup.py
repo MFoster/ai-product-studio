@@ -21,12 +21,19 @@ def configure_millimeters() -> None:
     scene.unit_settings.scale_length = 0.001
 
 
+def _millimeters_per_unit() -> float:
+    units = bpy.context.scene.unit_settings
+    # Unitless APS models historically use one coordinate unit per millimeter.
+    return 1.0 if units.system == "NONE" else units.scale_length * 1000
+
+
 def mesh_diagnostics(obj: bpy.types.Object) -> dict[str, object]:
     if obj.type != "MESH":
         return {"name": obj.name, "type": obj.type, "skipped": True}
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     bm = bmesh.new()
     try:
-        bm.from_mesh(obj.data)
+        bm.from_mesh(evaluated.data)
         non_manifold = sum(1 for edge in bm.edges if not edge.is_manifold)
         loose_vertices = sum(1 for vertex in bm.verts if not vertex.link_edges)
     finally:
@@ -34,7 +41,9 @@ def mesh_diagnostics(obj: bpy.types.Object) -> dict[str, object]:
     return {
         "name": obj.name,
         "type": obj.type,
-        "dimensions_mm": [round(value, 4) for value in obj.dimensions],
+        "dimensions_mm": [
+            round(value * _millimeters_per_unit(), 4) for value in evaluated.dimensions
+        ],
         "non_manifold_edges": non_manifold,
         "loose_vertices": loose_vertices,
     }
@@ -62,6 +71,10 @@ def export_mesh_objects(destination: Path) -> list[Path]:
         bpy.ops.wm.stl_export(
             filepath=str(output),
             export_selected_objects=True,
+            apply_modifiers=True,
+            evaluation_mode="DAG_EVAL_VIEWPORT",
+            use_scene_unit=False,
+            global_scale=_millimeters_per_unit(),
             ascii_format=False,
         )
         exported.append(output)
