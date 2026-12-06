@@ -95,7 +95,9 @@ try {
   assert.equal(existsSync(path.join(studio, ".toolkit")), false);
   aps("toolkit", "sync", "--root", studio);
   assert.ok(
-    existsSync(path.join(studio, ".github/skills/parametric-cad-handoff/SKILL.md")),
+    existsSync(
+      path.join(studio, ".github/skills/parametric-cad-handoff/SKILL.md"),
+    ),
     "Independent studios must receive the parametric CAD handoff skill.",
   );
   aps("toolkit", "check", "--root", studio);
