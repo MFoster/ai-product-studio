@@ -46,6 +46,7 @@ const skills = [
   "mesh-printability-audit",
   "model-repair-from-stl",
   "organic-character-detail",
+  "parametric-cad-handoff",
   "procedural-decoration-system",
   "support-free-orientation",
   "test-print-feedback-loop",

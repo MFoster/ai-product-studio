@@ -141,6 +141,7 @@ test("core skills retain their metadata and engineering quality gates", async (t
     "ams-multipart-color",
     "threaded-container-mechanism",
     "organic-character-detail",
+    "parametric-cad-handoff",
     "procedural-decoration-system",
     "model-repair-from-stl",
     "3mf-release-packaging",

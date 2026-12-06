@@ -8,6 +8,7 @@ rather than treating one oversized skill as a complete workflow.
 
 | Skill | Primary responsibility |
 |---|---|
+| `parametric-cad-handoff` | Route precision and organic features, protect CAD interfaces, and compare evaluated Blender geometry against measured targets |
 | `mesh-printability-audit` | Mesh health, repair evidence, scale, and export re-import checks |
 | `fit-tolerance-engineering` | Mating clearances, assembly paths, coupons, and fit evidence |
 | `calibration-coupon-design` | Coupon scope, bracketing, labelling, removability, and what a coupon cannot prove |
@@ -90,6 +91,7 @@ example, support-free orientation can require changes to wall strength or relief
 
 ### Mechanical assembly with unproven fits
 
+- `parametric-cad-handoff` before detailing mating faces
 - `fit-tolerance-engineering`
 - `calibration-coupon-design`
 - `wall-strength-engineering`

@@ -70,7 +70,7 @@ Output format:
 - Present Blender workflow steps or code (using Blender Python API) as needed, with comments
 - Show before/after visualizations or descriptions of structural improvements
 - Provide export configuration: scale, units, orientation, file format rationale
-- Include printability checklist confirming all quality gates passed
+- Report each applicable gate as passed, failed, or not checked, with the measurement or artifact supporting each pass. A screenshot cannot establish dimensional fit or print success.
 - Note any material or printer-specific recommendations
 
 Decision-making framework:
