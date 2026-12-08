@@ -47,6 +47,11 @@ try {
         env: {
           ...process.env,
           APS_STUDIO_ROOT: root,
+          APS_UI_READ_ONLY: ["localhost", "127.0.0.1", "::1", "[::1]"].includes(
+            values.hostname.toLowerCase(),
+          )
+            ? (process.env.APS_UI_READ_ONLY ?? "0")
+            : "1",
           NODE_ENV: "production",
           NEXT_TELEMETRY_DISABLED: "1",
         },

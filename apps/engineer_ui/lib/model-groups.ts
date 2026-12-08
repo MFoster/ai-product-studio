@@ -111,6 +111,20 @@ export function parseModelGroups(value: Json | undefined): {
             asset: reference(mesh.asset, "export", ".stl"),
             material,
             sha256,
+            ...(mesh.source === undefined
+              ? {}
+              : {
+                  source: (() => {
+                    const provenance = object(mesh.source);
+                    const hash = name(provenance.sha256);
+                    if (!/^[a-f0-9]{64}$/.test(hash))
+                      throw new Error("Invalid source SHA-256.");
+                    return {
+                      asset: reference(provenance.asset, "export", ".stl"),
+                      sha256: hash,
+                    };
+                  })(),
+                }),
           };
         });
         unique(
@@ -147,6 +161,19 @@ export function parseModelGroups(value: Json | undefined): {
           margin_mm: distance(layout.margin_mm, 5, true),
           orientation: "preserve-source",
         },
+        ...(source.kind === undefined
+          ? {}
+          : {
+              kind: (() => {
+                if (
+                  source.kind !== "product" &&
+                  source.kind !== "subassembly" &&
+                  source.kind !== "coupon"
+                )
+                  throw new Error("Invalid group kind.");
+                return source.kind;
+              })(),
+            }),
       };
       if (
         groups.some(

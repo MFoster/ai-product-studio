@@ -63,8 +63,13 @@ npx --no-install aps validate
 npx --no-install aps-ui --root .
 ```
 
-Open `http://127.0.0.1:3000`. The UI is read-only and binds to localhost by
-default. Set `"private": true` in the studio's `package.json` to avoid accidental
+Open `http://127.0.0.1:3000`. The UI binds to localhost and supports confirmed,
+version-bound workflow actions by default. Set `APS_UI_READ_ONLY=1` to disable
+writes; non-loopback `aps-ui --hostname` bindings are always read-only.
+Models organizes complete product versions and their coupon groups, while
+Overview shows the brief, current design image, workflow progress, and next
+actions. See [Product workflows](doc/WORKFLOWS.md) for version creation and safe
+migration. Set `"private": true` in the studio's `package.json` to avoid accidental
 npm publication. Commit that file, `package-lock.json`, studio configuration,
 authoritative AI sources, installed discovery files, and `.toolkit/manifest.json`
 to the studio's own repository. The toolkit does not initialize or publish Git.

@@ -10,6 +10,7 @@ async function sample() {
         .filter(
           (asset) =>
             asset.format === "stl" &&
+            !product.archivedAssets?.includes(asset.name) &&
             !asset.missing &&
             asset.size > 0 &&
             asset.size < 2 * 1024 * 1024,
@@ -80,11 +81,19 @@ test("STL assets open a rendered, interactive model with dimensions and download
   expect((await downloadPromise).suggestedFilename()).toBe(
     asset.name.split("/").pop(),
   );
+  const currentPart = product.groups
+    .flatMap((group) => group.parts)
+    .find((part) => part.meshes.some((mesh) => mesh.asset === asset.name));
   const another = product.assets.find(
     (item) =>
       item.format === "stl" &&
+      !product.archivedAssets?.includes(item.name) &&
       !item.missing &&
       item.path !== asset.path &&
+      (!currentPart ||
+        currentPart.meshes.some((mesh) => mesh.asset === item.name)) &&
+      item.name.split("/").slice(0, -1).join("/") ===
+        asset.name.split("/").slice(0, -1).join("/") &&
       item.size < 2 * 1024 * 1024,
   );
   if (another) {

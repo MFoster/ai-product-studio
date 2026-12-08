@@ -13,6 +13,7 @@ import {
   loadStudio,
   loadVariant,
   loadWorkflow,
+  loadVersions,
 } from "./manifests.js";
 import { check as checkRegistry } from "./registry.js";
 import { comparePaths, matchesPathSuffix } from "./paths.js";
@@ -178,6 +179,11 @@ export async function validateStudio(root: string): Promise<string[]> {
         const productFile = path.join(product, "product.yaml");
         if (!isFile(productFile)) continue;
         errors.push(...validateFile(productFile, () => loadProduct(product)));
+        errors.push(
+          ...validateFile(path.join(product, "versions.yaml"), () =>
+            loadVersions(product),
+          ),
+        );
         const workflowFile = path.join(product, "workflow.yaml");
         errors.push(...validateFile(workflowFile, () => loadWorkflow(product)));
         if (!isFile(path.join(product, "AGENTS.md")))

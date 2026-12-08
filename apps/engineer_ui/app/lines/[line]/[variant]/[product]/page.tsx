@@ -4,12 +4,18 @@ import { ArrowLeft, Download, FileJson2 } from "lucide-react";
 import { AssetBrowser, Gallery } from "@/components/asset-browser";
 import { StlViewer } from "@/components/stl-viewer";
 import { ModelBrowser } from "@/components/model-browser";
+import { ProductOverview } from "@/components/product-overview";
 import { DataView } from "@/components/data-view";
 import { Badge, Findings, PageHeader, Stage } from "@/components/ui";
 import { readDocument } from "@/lib/catalog";
 import { studioRoot } from "@/lib/files";
 import { getCatalog } from "@/lib/server";
 import { assetUrl, productUrl, type Json } from "@/lib/types";
+import { loadProductBrief } from "@/lib/product-overview";
+import {
+  getWorkflowReadiness,
+  type WorkflowReadiness,
+} from "@/lib/workflow-server";
 
 export default async function ProductPage({
   params,
@@ -40,6 +46,17 @@ export default async function ProductPage({
     "findings",
   ];
   const tab = tabs.includes(query.tab || "") ? query.tab : "overview";
+  let readiness: WorkflowReadiness | undefined;
+  let workflowError = "";
+  const brief =
+    tab === "overview" ? await loadProductBrief(studioRoot(), product) : {};
+  if (tab === "overview") {
+    try {
+      readiness = await getWorkflowReadiness(product.id);
+    } catch (error) {
+      workflowError = `Workflow readiness unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
   const documents = product.assets.filter(
     (asset) =>
       !asset.missing &&
@@ -149,32 +166,13 @@ export default async function ProductPage({
         ))}
       </nav>
       {tab === "overview" && (
-        <>
-          <div className="evidence-note">
-            Evidence stays separate: a geometry report or render does not prove
-            package, slicer, or physical-print success.
-          </div>
-          <section className="panel">
-            <div className="section-heading">
-              <h2>Product specifications</h2>
-              <span className="mono small">product.yaml</span>
-            </div>
-            <DataView data={product.manifest} />
-          </section>
-          {!!product.blockers.length && (
-            <section className="panel metadata-panel">
-              <div className="section-heading">
-                <h2>Before this product advances</h2>
-                <Badge tone="amber">{product.blockers.length} blockers</Badge>
-              </div>
-              <ul className="blocker-list">
-                {product.blockers.map((blocker, index) => (
-                  <li key={index}>{blocker}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+        <ProductOverview
+          product={product}
+          baseUrl={baseUrl}
+          brief={brief}
+          readiness={readiness}
+          workflowError={workflowError}
+        />
       )}
       {tab === "images" && <Gallery assets={product.assets} />}
       {tab === "assets" && <AssetBrowser product={product} baseUrl={baseUrl} />}
@@ -201,6 +199,9 @@ export default async function ProductPage({
           assets={product.assets}
           groups={product.groups}
           previews={product.groupPreviews}
+          versions={product.versions}
+          archivedAssets={product.archivedAssets}
+          productId={product.id}
           baseUrl={baseUrl}
           issues={product.findings
             .filter(

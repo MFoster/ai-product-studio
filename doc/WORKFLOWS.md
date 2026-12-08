@@ -122,8 +122,9 @@ first-class list alongside the existing flat `assets` list. Use group/part IDs
 for identity, `name` for display, `parts[].quantity` for the BOM, and each
 `meshes[].asset`/`package` path to resolve the checksummed asset records. Do not
 derive group membership or names from filenames. Inventory copies the authored
-definitions; validation detects stale inventory or package metadata. Prior
-revisions may remain inventoried as historical ungrouped assets.
+definitions; validation detects stale inventory or package metadata. Use explicit
+design versions to keep historical revisions grouped rather than leaving loose
+files in the normal Models browser.
 
 Each generated 3MF embeds the group definition, source hashes, quantities, printer
 configuration assumptions, plate/object mapping, and placements in
@@ -133,8 +134,141 @@ names, objects, plates and colors, but can drop the APS-specific JSON. Keep
 `groups.yaml`/`assets.yaml` authoritative, preserve generated handoffs, and save
 configured slicer projects under new paths rather than overwriting them.
 
-This feature changes metadata and packaging only; web UI rendering is separate.
 Package checks do not advance workflow gates or establish physical functionality.
+
+### Product versions and previews
+
+`versions.yaml` orders the product's design versions explicitly. Each version
+owns its named groups, identifies a primary product assembly, and can reference
+a primary image. Group `kind` distinguishes a `product`, `subassembly`, or
+`coupon`; a coupon belongs to the design version it qualifies, not to a loose
+collection of STL files.
+
+Versions own complete sets of STLs under `export/stl/<version>/`, with
+version-bearing filenames. An unchanged part is copied byte-for-byte into the
+new version and retains its original path and digest as provenance. Equal hashes
+do not mean equal version ownership. Packages must be regenerated with the new
+group references; an older package's embedded metadata is not current.
+
+Use the APS version operations instead of manually copying manifests. Migration
+is a dry-run by default: review the proposed mappings, copies, package targets,
+and preview work before applying it. Unknown version membership, coupon purpose,
+or material assignments require explicit mapping; they are not inferred as
+physical assemblies. Original source files, historical exports, and immutable
+releases remain untouched. Archived migration inputs stay inventoried but no
+longer clutter Models as duplicate ungrouped parts. Apply a migration to a
+downstream studio only after reading its instructions and approving the dry-run.
+
+```bash
+aps version migrate <product-directory> --mapping review/version-mapping.yaml --dry-run
+aps version migrate <product-directory> --mapping review/version-mapping.yaml --apply
+aps version create <product-directory> v002 --from v001 --dry-run
+aps version create <product-directory> v002 --from v001 --apply
+```
+
+Mapping files explicitly set version order/primary group and resolve unknown
+STLs. For example (use the catalog's real paths and material colors):
+
+```yaml
+versions:
+  v001:
+    order: 1
+    primary_group: main-v001
+groups:
+  main-v001:
+    version: v001
+    kind: product
+meshes:
+  export/stl/fit-test.stl:
+    version: v001
+    group: fit-coupon-v001
+    part: coupon
+    name: Fit coupon
+    material: stone
+    color: '#BCB8AD'
+    kind: coupon
+```
+
+Conflicting mappings, changed inputs, invalid geometry, or destination collisions
+stop before commit. Rerunning an unchanged applied plan is safe; a failed staged
+operation preserves the prior manifests and binaries.
+
+```bash
+aps assets preview <product-directory>
+aps assets inventory <product-directory>
+aps validate
+```
+
+Version materialization generates missing group previews automatically. The
+default renderer produces a checksummed PNG contact sheet from verified
+millimeter STLs. Color meshes retain alignment within each physical part; parts
+are independently framed and quantities are labeled. This is a **component
+layout**, not evidence of deployed assembly placement. Models and Overview
+label the distinction.
+
+For authored assembly renders, provide a product-local configuration containing
+the current group snapshots and a checksummed source-export report:
+
+```bash
+aps assets preview <product-directory> --config review/group-preview-config.json
+```
+
+The conventional `review/group-preview-config.json`, when present, is also used
+automatically. It must explicitly identify this product, the current groups,
+the source-export report, and a new UTC shoot identity. Set `BLENDER_PATH` to an
+installed Blender executable when it is not on `PATH`. The driver preserves the
+canonical source and checks source/mesh provenance; copied unchanged meshes keep
+their original source-export mapping. Repeated instances require explicit
+authored placement evidence. Unmapped groups use labeled component previews
+instead of invented assembly transforms.
+
+Previews live under `preview/`, provenance under `review/`. Current immutable
+fingerprint outputs are reused; stale or corrupt output is an error, not silently
+overwritten. Change the render identity for a new authored shoot. Catalog reads
+do not start Blender or write assets.
+
+### Product Overview and version-bound evidence
+
+Set `product.yaml`'s `brief` to the canonical product-relative Markdown brief.
+Without an explicit reference, Overview accepts only one unambiguous conventional
+brief document. Missing or ambiguous briefs are actionable findings.
+
+Overview shows the latest explicitly ordered design, even when unreleased,
+its primary image, the brief, the five-stage workflow position, and requirements
+for the next stage. A photographed older version is not the latest design's
+primary image. Specifications and raw workflow evidence remain available for
+inspection.
+
+New workflow approvals, print results, and release hashes are bound to the
+selected design version. A new design starts without inherited physical success.
+Legacy product-wide evidence is retained but labeled version-unbound until
+explicitly mapped; do not assign it to a version based on its filename or date.
+
+```bash
+aps workflow select-version <product-directory> v002
+```
+
+Selection resumes that version's state or creates a fresh brief/pending state.
+To explicitly map original legacy evidence to a physically identical version,
+review the provenance and supply a mapping approval:
+
+```bash
+aps workflow select-version <product-directory> v001 --bind-legacy --approval "<mapping approval reference>"
+```
+
+Binding rechecks the current version's gates and historical approval/evidence
+references. It preserves original legacy history and refuses to overwrite an
+already qualified version state. Selecting a version alone never maps evidence.
+
+The localhost UI supports confirmed stage advancement with approval references,
+passed/failed physical print recording with evidence, and immutable release
+creation. The server rechecks gates and expected state; rejected or conflicting
+requests preserve prior workflow state. Set `APS_UI_READ_ONLY=1` to disable
+writes. These controls are local studio tools, not a remote multi-user service.
+
+A progress indicator describes recorded workflow position, not a production
+counter or a claim of marketplace publication. A render, package, slicer capture,
+or coupon does not prove physical qualification of the assembled product.
 
 ## Bambu Studio
 

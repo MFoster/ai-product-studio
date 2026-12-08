@@ -88,12 +88,55 @@ const specs: Record<string, Parameter[]> = {
     { ...option("group"), help: "Build only this group ID." },
     root,
   ],
+  "assets preview": [
+    arg("product-path"),
+    option("group"),
+    {
+      ...option("config"),
+      path: true,
+      help: "Authored Blender photography configuration.",
+    },
+    option("blender"),
+    root,
+  ],
+  "version create": [
+    arg("product-path"),
+    arg("id"),
+    option("from", true),
+    option("name"),
+    option("order"),
+    boolean("apply", "Apply the complete plan; otherwise only report it."),
+    boolean("dry-run"),
+    root,
+  ],
+  "version migrate": [
+    arg("product-path"),
+    {
+      ...option("mapping"),
+      path: true,
+      help: "JSON or YAML explicit version/group/STL mappings.",
+    },
+    boolean("apply", "Apply the complete plan; otherwise only report it."),
+    boolean("dry-run"),
+    root,
+  ],
   "assets legacy-inventory": [
     arg("source"),
     option("output", false, "report/legacy-assets.yaml"),
     root,
   ],
   "workflow status": [arg("product-path"), root],
+  "workflow select-version": [
+    arg("product-path"),
+    arg("version"),
+    boolean(
+      "bind-legacy",
+      "Explicitly bind qualifying legacy evidence; requires --approval.",
+    ),
+    option("approval"),
+    option("expected-state"),
+    root,
+  ],
   "workflow advance": [
     arg("product-path"),
     {
@@ -143,14 +186,16 @@ const commands = [
   "release",
   "slicer",
   "toolkit",
+  "version",
 ];
 const groups: Record<string, string[]> = {
   "product-line": ["create"],
   variant: ["create"],
   product: ["create"],
   registry: ["sync", "check"],
-  assets: ["inventory", "package", "legacy-inventory"],
-  workflow: ["status", "advance", "print-result"],
+  assets: ["inventory", "package", "preview", "legacy-inventory"],
+  version: ["create", "migrate"],
+  workflow: ["status", "advance", "print-result", "select-version"],
   schema: ["write"],
   release: ["create"],
   slicer: ["capture", "list"],
@@ -165,6 +210,7 @@ const descriptions: Record<string, string> = {
   product: "Create and manage individual printable products.",
   registry: "Synchronize product-local agents and skills into .github.",
   assets: "Inventory managed products and unmanaged legacy assets.",
+  version: "Plan and materialize complete independently owned design versions.",
   workflow: "Inspect and advance gated product workflow stages.",
   schema: "Generate JSON Schemas from the typed manifest models.",
   release: "Create immutable product release manifests.",
@@ -183,9 +229,16 @@ const descriptions: Record<string, string> = {
   "assets inventory": "Write a checksummed assets.yaml for a managed product.",
   "assets package":
     "Compose named asset groups into complete, unsliced multi-plate 3MF files.",
+  "assets preview":
+    "Generate trustworthy current group previews and inventory them.",
+  "version create": "Copy a complete version from --from; dry-run by default.",
+  "version migrate":
+    "Migrate grouped legacy STLs with explicit ambiguity mappings; dry-run by default.",
   "assets legacy-inventory":
     "Report unmanaged model assets without moving or modifying them.",
   "workflow status": "Show a product's current workflow and print status.",
+  "workflow select-version":
+    "Select a design version without inheriting evidence; optionally bind validated legacy evidence explicitly.",
   "workflow advance":
     "Advance a product by one workflow stage after validating its evidence.",
   "workflow print-result":

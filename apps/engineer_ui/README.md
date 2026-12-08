@@ -1,6 +1,6 @@
 # Studio inventory
 
-A read-only Next.js / TypeScript application backed directly by the studio
+A local Next.js / TypeScript review application backed directly by the studio
 filesystem. No database, copied product assets, or generated inventory is needed.
 
 ## Run locally
@@ -37,6 +37,16 @@ and document previews can contain private product information.
 - Navigable product lines with variant and collection manifests.
 - Search and product-line, variant, and workflow-stage filters.
 - Product specifications, workflow history, approvals, and blockers.
+- Canonical product brief rendered as safe Markdown, latest-version imagery,
+  recorded five-stage progress, and actionable shared APS gate requirements.
+- Version-bound advancement, passed/failed physical evidence, and confirmed
+  immutable release creation. Writes are enabled on localhost by default;
+  set `APS_UI_READ_ONLY=1` to disable them and restart the server.
+  Print results require an explicit passed/failed choice and evidence reference.
+  Release identifiers may include dots, underscores, and hyphens, such as `1.0.0`.
+  Select the active design with `aps workflow select-version PRODUCT VERSION`;
+  fresh selection does not inherit legacy success. Explicit legacy mapping requires
+  `--bind-legacy --approval REF`.
 - JSON/YAML reports as expandable readable fields or original source text.
 - Image galleries with full-size previews and downloads.
 - Timestamped catalog photography is prioritized on product cards and at the
@@ -45,10 +55,16 @@ and document previews can contain private product information.
   without treating reference artwork as new photography.
 - Interactive ASCII/binary STL previews using React Three Fiber, Drei, and
   Three.js, with orbit/pan/zoom, axis views, auto-framing, wireframe, and a grid.
-- Models organized by named group and physical part, with quantities, revision,
+- Models default to the latest explicitly ordered `versions.yaml` design, with
+  primary product cards, expandable older designs, and separate coupon groups.
+  Each version owns its independently named complete STL set; preserved migration
+  originals listed in `archived_assets` are not duplicate browse entries.
+  Named groups and physical parts show quantities, revision,
   material/color metadata, package layout, and complete-group 3MF downloads.
   URL-backed version, group, material, and search filters preserve shareable views.
-- Opening a group starts with its complete deployed assembly render. Individual
+- Opening a group prefers its authored assembly render, then a clearly labeled
+  component layout; absent imagery retains interactive component inspection.
+  Individual
   part STLs remain one click away, with a link back to the complete model.
 - Searchable assets with kind, size, inventory status, recorded hash, and download.
 - Explicit on-demand streaming SHA-256 verification against `assets.yaml`.
@@ -56,7 +72,8 @@ and document previews can contain private product information.
   records, unsafe paths, and parent registry discrepancies remain visible.
 
 Catalog metadata is read on each navigation or browser refresh; it is not watched
-or polled. Recent ordering uses filesystem modification times, not release dates.
+or polled. Dashboard recent ordering uses filesystem modification times; design
+version ordering uses only explicit manifest order, not dates or filenames.
 Hidden files and symlink directories are excluded. Individual asset symlinks
 cannot escape the studio root. File downloads stream rather than buffer large
 Blender or 3MF assets. Active content such as HTML and SVG is download-only.
@@ -78,15 +95,24 @@ inferred from `vNNN` filename/path segments (or shown as unversioned). Membershi
 is never inferred from filenames. Each preview still shows **one mesh**, tinted
 with its declared material color when available, not an assembled or sliced group.
 
-Complete-model images are explicitly associated in
-`review/group-previews-YYYYMMDDTHHMMSSZ.json`. Each record includes the full group
-snapshot, an image path/SHA-256 and dimensions, and report-level source path/hash.
-The loader uses the newest report for the matching group/revision, compares its
-snapshot and image/source inventory records, and flags stale or missing assets
-rather than presenting an old image as current. A failed image can be retried;
+Group images are explicitly associated in `review/group-previews-<fingerprint>.json`
+(legacy timestamp reports remain readable). Each record includes the full group
+snapshot, an image path/SHA-256 and dimensions. `kind: authored-assembly` requires
+report-level source path/hash. `kind: component-layout` requires exact current
+mesh hashes and matching inventory records, without inventing source placement.
+The loader prefers valid authored imagery, compares snapshots and inventory,
+and tries prior candidates when a newer report is invalid. It never substitutes
+an older version's hero for the latest version. An invalid explicit `primary_image`
+remains an actionable finding even when a valid current group image is displayed.
+A failed image can be retried;
 groups without a current image retain part inspection and package downloads.
-Group images are renders of the authored deployed scene, not print-bed layouts,
-physical photographs, or print-in-place manufacturing instructions.
+Component layouts show separate parts, not an assembled product. Neither kind
+proves a physical print, slicing, or print-in-place manufacturing.
+
+Set `product.yaml` `brief` to a product-local Markdown path. Without that reference,
+only one unambiguous conventional `brief.md`, `product-brief.md`, or `design-brief.md`
+is accepted. Missing/ambiguous references are visible. Briefs are limited to 256 KB,
+cannot escape their product through traversal or symlinks, and cannot execute HTML.
 
 `template/blender/group_photography.py` creates these reports and renders from
 validated group snapshots and a checksummed source-export mapping; it never
@@ -113,12 +139,15 @@ cover even when legacy images have lexically later filenames. Previous shoots
 and other images remain available. These are Blender studio renders, not
 evidence of a physical printed product.
 
-Use the existing CLI from the repository root to regenerate inventories or run
-full validation. The web application never runs write commands:
+Use the existing CLI to regenerate previews/inventories or run full validation.
+Page reads never generate images or modify assets. Workflow forms call narrow
+shared APS services, require same-origin localhost requests, and check the expected
+active version/state. They do not bypass CLI approval, artifact, or physical gates:
 
 ```bash
-.venv/bin/aps assets inventory --help
-.venv/bin/aps validate
+aps assets preview PRODUCT --group GROUP
+aps assets inventory PRODUCT
+aps validate
 ```
 
 ## Development checks
@@ -131,8 +160,10 @@ npm run typecheck --workspace=engineer_ui
 npm run build --workspace=engineer_ui
 ```
 
-Browser smoke tests use an installed Google Chrome and launch a temporary
-production server on port 3107 after a build:
+Browser tests use installed Google Chrome and launch a bounded production server
+on port 3107 after a build. The runner creates and cleans up an isolated synthetic
+studio under `test/fixtures/`; it does not inspect or mutate private/live catalogs.
+Synthetic workflow evidence in this fixture does not claim a real physical print:
 
 ```bash
 npm run build --workspace=engineer_ui

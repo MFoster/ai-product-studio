@@ -1,4 +1,10 @@
-import type { Asset, GroupMaterial, GroupPart, ModelGroup } from "./types";
+import type {
+  Asset,
+  GroupMaterial,
+  GroupPart,
+  ModelGroup,
+  ProductVersion,
+} from "./types";
 
 export const UNVERSIONED = "__unversioned__";
 export const UNGROUPED = "__ungrouped__";
@@ -15,8 +21,12 @@ export interface ModelEntry {
 export function modelEntries(
   assets: Asset[],
   groups: ModelGroup[],
+  versions: ProductVersion[] = [],
+  archivedAssets: string[] = [],
 ): ModelEntry[] {
-  const stls = assets.filter((asset) => asset.format === "stl");
+  const stls = assets.filter(
+    (asset) => asset.format === "stl" && !archivedAssets.includes(asset.name),
+  );
   const byName = new Map(stls.map((asset) => [asset.name, asset]));
   const grouped = new Set<string>();
   const entries: ModelEntry[] = [];
@@ -29,7 +39,9 @@ export function modelEntries(
         entries.push({
           key: `${group.id}/${part.id}/${asset.name}`,
           asset,
-          version: group.revision,
+          version:
+            versions.find((version) => version.groups.includes(group.id))?.id ??
+            group.revision,
           group,
           part,
           material: group.materials.find(

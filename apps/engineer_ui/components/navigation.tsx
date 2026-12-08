@@ -14,8 +14,10 @@ import {
 
 export function Navigation({
   lines,
+  writable,
 }: {
   lines: { slug: string; name: string; count: number }[];
+  writable: boolean;
 }) {
   const pathname = usePathname();
   return (
@@ -31,7 +33,11 @@ export function Navigation({
       <div className="workspace">
         <span className="workspace-avatar">S</span>
         <div>
-          Studio workspace<small>Local catalog · Read only</small>
+          Studio workspace
+          <small>
+            Local catalog ·{" "}
+            {writable ? "Workflow actions enabled" : "Read only"}
+          </small>
         </div>
         <ShieldCheck size={16} />
       </div>
@@ -67,7 +73,9 @@ export function Navigation({
         <small>
           Source files stay in your studio.
           <br />
-          No uploads. No catalog changes.
+          {writable
+            ? "No uploads. Confirmed version-bound workflow changes only."
+            : "No uploads. No catalog changes."}
         </small>
         <a href="https://nextjs.org" target="_blank" rel="noreferrer">
           Built with Next.js <ArrowUpRight size={13} />

@@ -40,7 +40,7 @@ try {
   const paths = run("tar", ["-tzf", archive]).trim().split("\n");
   assert.ok(
     paths.every((file) =>
-      /^package\/(?:package\.json|README\.md|LICENSE|bin\/|src\/|capabilities\/|dist\/ui\/|node_modules\/@mfoster\/aps-contracts\/(?:package\.json$|index\.(?:js|d\.ts)$|schema\/[^/]+\.schema\.json$))/.test(
+      /^package\/(?:package\.json|README\.md|LICENSE|bin\/|src\/|capabilities\/|dist\/ui\/|node_modules\/@mfoster\/aps-contracts\/(?:package\.json$|index\.(?:js|d\.ts)$|versions\.js$|schema\/[^/]+\.schema\.json$))/.test(
         file,
       ),
     ),
@@ -60,11 +60,15 @@ try {
   );
   assert.equal(
     contracts.filter((file) => file.endsWith(".schema.json")).length,
-    11,
+    12,
   );
   assert.ok(
     contracts.some((file) => file.endsWith("/index.js")),
     "Shared schema runtime must be bundled.",
+  );
+  assert.ok(
+    contracts.some((file) => file.endsWith("/versions.js")),
+    "The browser-safe version contract must be bundled.",
   );
   const contents = run("tar", ["-xOf", archive]);
   assert.ok(
@@ -212,6 +216,17 @@ try {
     `http://127.0.0.1:${port}/api/verify?path=${encodeURIComponent(asset)}`,
   );
   assert.equal(verification.status, 200);
+  const overview = await fetch(
+    `http://127.0.0.1:${port}/lines/example/default/sample`,
+  );
+  assert.equal(overview.status, 200);
+  const overviewHtml = await overview.text();
+  assert.ok(overviewHtml.includes("Product brief"));
+  assert.ok(overviewHtml.includes("Legacy version-unbound history"));
+  assert.ok(
+    !overviewHtml.includes("APS workflow service is not installed"),
+    "The packaged Overview must resolve the shared workflow service.",
+  );
   console.log(
     "Packed consumer verified: install, CLI, capability sync, validation, and UI.",
   );

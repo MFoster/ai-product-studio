@@ -1166,6 +1166,211 @@ select {
   border-radius: 5px;
   padding: 10px 17px;
 }
+.version-navigation {
+  margin-bottom: 20px;
+}
+.version-navigation details .text-link {
+  display: block;
+  padding: 8px 0;
+}
+.assembly-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.assembly-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  padding: 16px;
+}
+.assembly-card img {
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+}
+.assembly-card-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  background: #eef2e9;
+}
+.assembly-card h3 {
+  margin: 12px 0;
+}
+.assembly-card p,
+.version-navigation p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.assembly-card .text-link {
+  display: block;
+  margin-top: 12px;
+}
+.coupon-groups {
+  grid-column: 1 / -1;
+  padding: 15px;
+  border: 1px solid var(--line);
+}
+.coupon-groups .text-link {
+  display: block;
+  padding: 10px 0;
+}
+.product-overview > .panel,
+.overview-design-grid {
+  margin-bottom: 22px;
+}
+.overview-design-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.overview-design img {
+  display: block;
+  width: 100%;
+  max-height: 430px;
+  object-fit: contain;
+}
+.overview-design > p,
+.overview-brief > p,
+.workflow-progress > p,
+.workflow-actions > p {
+  padding: 0 20px;
+  line-height: 1.7;
+}
+.safe-markdown {
+  padding: 0 22px 22px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.safe-markdown a,
+.workflow-requirements a,
+.workflow-progress p a {
+  text-decoration: underline;
+}
+.safe-markdown pre {
+  max-width: 100%;
+  overflow: auto;
+}
+.workflow-progress ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  list-style: none;
+  padding: 10px 20px;
+  gap: 8px;
+}
+.workflow-stage-position {
+  padding: 10px 20px;
+}
+.workflow-stage-position label {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 12px;
+}
+.workflow-stage-bar {
+  width: 100%;
+  height: 12px;
+  accent-color: #485f50;
+}
+.workflow-progress ol li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 4px solid var(--line);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.workflow-progress li[data-status="current"] {
+  border-color: #b6825a;
+}
+.workflow-progress li[data-status="recorded"] {
+  border-color: #485f50;
+}
+.workflow-progress li span {
+  font-size: 11px;
+}
+.workflow-requirements {
+  padding: 0 22px 15px;
+}
+.workflow-requirements li {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.workflow-requirements small {
+  display: block;
+}
+.workflow-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 24px;
+  padding: 20px;
+}
+.workflow-form-grid fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.workflow-form-grid label,
+.component-inspection label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0;
+  font-size: 12px;
+}
+.workflow-form-grid input,
+.workflow-form-grid select,
+.workflow-form-grid textarea,
+.component-inspection select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px;
+}
+.workflow-form-grid .confirmation {
+  flex-direction: row;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.workflow-form-grid p {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.workflow-form-grid fieldset:disabled {
+  opacity: 0.6;
+}
+.overview-specifications summary {
+  padding: 18px;
+}
+.overview-findings > ul,
+.overview-findings details {
+  padding: 0 22px 15px 40px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.overview-findings li {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.overview-findings a {
+  text-decoration: underline;
+}
+.component-inspection {
+  padding: 15px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .overview-design-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workflow-progress ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .inline-error {
   padding: 25px;
   color: #b06c55;

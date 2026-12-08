@@ -1,0 +1,48 @@
+{
+  "title": "Versions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "product", "versions"],
+  "properties": {
+    "schema_version": { "const": "1.0", "type": "string" },
+    "product": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "order", "groups", "primary_group"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "name": { "type": "string", "minLength": 1 },
+          "order": { "type": "integer", "minimum": 0 },
+          "groups": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "primary_group": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "primary_image": {
+            "type": "string",
+            "pattern": "^preview/(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+          }
+        }
+      }
+    },
+    "archived_assets": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^export/(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+\\.[sS][tT][lL]$"
+      }
+    }
+  }
+}

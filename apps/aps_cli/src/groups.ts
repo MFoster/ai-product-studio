@@ -6,8 +6,10 @@ import { hash } from "./legacy-assets.js";
 import {
   loadGroupManifest,
   loadProduct,
+  loadVersions,
   type AssetGroup,
 } from "./manifests.js";
+import { parseVersions } from "@mfoster/aps-contracts";
 import { resolvePath } from "./paths.js";
 
 export function resolveGroupAsset(
@@ -28,11 +30,19 @@ export function resolveGroupAsset(
 
 export function loadGroups(productDir: string): AssetGroup[] {
   const file = path.join(productDir, "groups.yaml");
-  if (!existsSync(file) || !statSync(file).isFile()) return [];
+  if (!existsSync(file) || !statSync(file).isFile()) {
+    if (loadVersions(productDir)?.versions.length)
+      throw new Error(
+        "versions.yaml references groups but groups.yaml is missing",
+      );
+    return [];
+  }
   const manifest = loadGroupManifest(file);
   const product = loadProduct(productDir);
   if (manifest.product !== product.slug)
     throw new Error(`${file}: product must be ${product.slug}`);
+  const versions = loadVersions(productDir);
+  if (versions) parseVersions(versions, manifest.groups);
   return manifest.groups;
 }
 
@@ -75,6 +85,21 @@ export async function verifyGroups(
           errors.push(
             `Group ${group.id}/${part.id}: mesh checksum mismatch: ${mesh.asset}`,
           );
+        if (mesh.source) {
+          try {
+            const original = resolveGroupAsset(productDir, mesh.source.asset);
+            if (
+              !isFile(original) ||
+              hash(original) !== mesh.source.sha256 ||
+              mesh.sha256 !== mesh.source.sha256
+            )
+              errors.push(
+                `Group ${group.id}/${part.id}: copy provenance checksum mismatch: ${mesh.source.asset}`,
+              );
+          } catch (error) {
+            errors.push(error instanceof Error ? error.message : String(error));
+          }
+        }
       }
     }
     let packageFile: string;

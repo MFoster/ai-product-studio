@@ -5,6 +5,7 @@ export type SchemaName =
   | "product"
   | "asset"
   | "group"
+  | "versions"
   | "material"
   | "workflow"
   | "printer"
@@ -17,9 +18,7 @@ export function readSchema(name: string): Record<string, unknown>;
 export type WorkflowStage =
   "brief" | "design" | "review" | "print-validation" | "release";
 
-export interface Workflow {
-  schema_version: string;
-  product: string;
+export interface WorkflowState {
   current_stage: WorkflowStage;
   approvals: Record<string, string>;
   blockers: string[];
@@ -27,9 +26,17 @@ export interface Workflow {
   history: { stage: WorkflowStage; at: string; note: string }[];
 }
 
+export interface Workflow extends WorkflowState {
+  schema_version: string;
+  product: string;
+  active_version?: string | null;
+  version_states?: Record<string, WorkflowState>;
+}
+
 export interface Product {
   slug: string;
   printer_profile: string;
+  brief?: string;
 }
 
 export interface Printer {
@@ -73,12 +80,14 @@ export interface GroupMesh {
   asset: string;
   material: string;
   sha256: string;
+  source?: { asset: string; sha256: string };
 }
 
 export interface AssetGroup {
   id: string;
   name: string;
   revision: string;
+  kind?: "product" | "subassembly" | "coupon";
   description: string;
   package: string;
   materials: GroupMaterial[];
@@ -146,3 +155,25 @@ export interface GroupPart {
 }
 
 export type ModelGroup = AssetGroup;
+
+export interface ProductVersion {
+  id: string;
+  name: string;
+  order: number;
+  groups: string[];
+  primary_group: string;
+  primary_image?: string;
+}
+
+export interface Versions {
+  schema_version: "1.0";
+  product: string;
+  versions: ProductVersion[];
+  archived_assets?: string[];
+}
+
+export function parseVersions(data: unknown, groups?: AssetGroup[]): Versions;
+export function resolveVersions(
+  manifest: Versions,
+  groups?: AssetGroup[],
+): ProductVersion[];

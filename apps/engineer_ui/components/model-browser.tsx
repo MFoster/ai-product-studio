@@ -17,7 +17,12 @@ import {
   type GroupMaterial,
   type GroupPreview,
   type ModelGroup,
+  type ProductVersion,
 } from "@/lib/types";
+import {
+  orderedVersionGroups,
+  selectedModelVersion,
+} from "@/lib/product-versions";
 import { Badge } from "./ui";
 import { StlViewer } from "./stl-viewer";
 import { GroupOverview } from "./group-overview";
@@ -41,23 +46,41 @@ export function ModelBrowser({
   baseUrl,
   issues,
   previews,
+  versions: designs = [],
+  archivedAssets = [],
+  productId,
 }: {
   assets: Asset[];
   groups: ModelGroup[];
   baseUrl: string;
   issues: string[];
   previews: GroupPreview[];
+  versions?: ProductVersion[];
+  archivedAssets?: string[];
+  productId?: string;
 }) {
   const router = useRouter();
   const params = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const entries = modelEntries(assets, groups);
+  const ordered = [...designs].sort((a, b) => b.order - a.order);
+  const entries = modelEntries(assets, groups, ordered, archivedAssets);
   const filters = {
-    version: params.get("version") || "",
+    version: selectedModelVersion(ordered, entries, {
+      version: params.get("version"),
+      file: params.get("file"),
+      group: params.get("group"),
+      overview: params.get("overview"),
+    }),
     group: params.get("group") || "",
     material: params.get("material") || "",
     q: params.get("q") || "",
   };
+  const design = ordered.find((version) => version.id === filters.version);
+  const scopedGroups = design
+    ? orderedVersionGroups(design, groups)
+    : groups.filter(
+        (group) => !filters.version || group.revision === filters.version,
+      );
   const filtered = filterModels(entries, filters);
   const selectedFile = params.get("file");
   const selected =
@@ -68,30 +91,42 @@ export function ModelBrowser({
     filtered.find((entry) => entry.asset.name === selectedFile) ??
     filtered.find((entry) => !entry.asset.missing) ??
     filtered[0];
-  const versions = [...new Set(entries.map((entry) => entry.version))].sort(
-    (a, b) =>
-      a === UNVERSIONED
-        ? 1
-        : b === UNVERSIONED
-          ? -1
-          : b.localeCompare(a, undefined, { numeric: true }),
-  );
+  const versions = ordered.length
+    ? [
+        ...ordered.map((version) => version.id),
+        ...new Set(
+          entries
+            .filter(
+              (entry) =>
+                !ordered.some((version) => version.id === entry.version),
+            )
+            .map((entry) => entry.version),
+        ),
+      ]
+    : [...new Set(entries.map((entry) => entry.version))].sort((a, b) =>
+        a === UNVERSIONED
+          ? 1
+          : b === UNVERSIONED
+            ? -1
+            : b.localeCompare(a, undefined, { numeric: true }),
+      );
   const materials = [
     ...new Map(
-      groups
+      scopedGroups
         .flatMap((group) => group.materials)
         .map((material) => [material.id, material]),
     ).values(),
   ];
-  const visibleGroups = groups.filter((group) =>
+  const visibleGroups = scopedGroups.filter((group) =>
     filtered.some((entry) => entry.group?.id === group.id),
   );
   const ungrouped = filtered.filter((entry) => !entry.group);
+  const unresolved = entries.filter((entry) => !entry.group);
   const meshCount = new Set(filtered.map((entry) => entry.asset.path)).size;
   const overviewGroup = selectedFile
     ? undefined
     : (visibleGroups.find((group) => group.id === params.get("overview")) ??
-      (!filters.material && !filters.q ? selected?.group : undefined));
+      (!filters.material && !filters.q ? visibleGroups[0] : undefined));
 
   function navigate(changes: Record<string, string>) {
     const next = new URLSearchParams(params.toString());
@@ -103,9 +138,7 @@ export function ModelBrowser({
       if (value) next.set(key, value);
       else next.delete(key);
     }
-    startTransition(() =>
-      router.replace(`${baseUrl}?${next}`, { scroll: false }),
-    );
+    startTransition(() => router.push(`${baseUrl}?${next}`, { scroll: false }));
   }
 
   function modelUrl(entry: ModelEntry) {
@@ -113,6 +146,8 @@ export function ModelBrowser({
     next.set("tab", "models");
     next.set("file", entry.asset.name);
     next.set("member", entry.key);
+    next.set("version", entry.version);
+    if (entry.group) next.set("group", entry.group.id);
     next.delete("overview");
     return `${baseUrl}?${next}`;
   }
@@ -121,6 +156,14 @@ export function ModelBrowser({
     const next = new URLSearchParams(params.toString());
     next.set("tab", "models");
     next.set("overview", group.id);
+    next.set(
+      "version",
+      ordered.find((version) => version.groups.includes(group.id))?.id ??
+        group.revision,
+    );
+    next.delete("group");
+    next.delete("material");
+    next.delete("q");
     next.delete("file");
     next.delete("member");
     return `${baseUrl}?${next}`;
@@ -159,6 +202,45 @@ export function ModelBrowser({
     : undefined;
   return (
     <div className="model-browser" aria-busy={pending}>
+      {!!ordered.length && (
+        <section
+          className="version-navigation"
+          aria-label="Product design versions"
+        >
+          <div className="section-heading">
+            <h2>{design?.name ?? "Unresolved version"}</h2>
+            <Badge>
+              {filters.version}
+              {design?.id === ordered[0]?.id ? " · Latest design" : ""}
+            </Badge>
+          </div>
+          <p>
+            Each design owns its complete mesh set. Render and package evidence
+            do not prove a physical print.
+          </p>
+          <Link
+            href={`${baseUrl}?tab=models&version=${encodeURIComponent(ordered[0].id)}`}
+            scroll={false}
+            className="text-link"
+          >
+            Latest: {ordered[0].name} · {ordered[0].id}
+          </Link>
+          <details open={!!design && design.id !== ordered[0]?.id}>
+            <summary>Older designs ({Math.max(ordered.length - 1, 0)})</summary>
+            {ordered.slice(1).map((version) => (
+              <Link
+                key={version.id}
+                href={`${baseUrl}?tab=models&version=${encodeURIComponent(version.id)}`}
+                scroll={false}
+                className="text-link"
+                aria-current={design?.id === version.id ? "true" : undefined}
+              >
+                {version.name} · {version.id}
+              </Link>
+            ))}
+          </details>
+        </section>
+      )}
       <div className="model-filters">
         <form
           className="search model-search"
@@ -187,12 +269,20 @@ export function ModelBrowser({
             aria-label="Filter model version"
             value={filters.version}
             disabled={pending}
-            onChange={(event) => navigate({ version: event.target.value })}
+            onChange={(event) =>
+              navigate({
+                version: event.target.value,
+                group: "",
+                material: "",
+                q: "",
+              })
+            }
           >
-            <option value="">All versions</option>
+            {!ordered.length && <option value="">All versions (legacy)</option>}
             {versions.map((version) => (
               <option key={version} value={version}>
-                {version === UNVERSIONED ? "Unversioned" : version}
+                {ordered.find((design) => design.id === version)?.name ??
+                  (version === UNVERSIONED ? "Unversioned" : version)}
               </option>
             ))}
           </select>
@@ -208,7 +298,7 @@ export function ModelBrowser({
                 onChange={(event) => navigate({ group: event.target.value })}
               >
                 <option value="">All groups</option>
-                {groups.map((group) => (
+                {scopedGroups.map((group) => (
                   <option key={group.id} value={group.id}>
                     {group.name}
                   </option>
@@ -263,6 +353,111 @@ export function ModelBrowser({
             ))}
           </ul>
         </details>
+      )}
+      {!!ordered.length && !!unresolved.length && (
+        <details className="model-issues">
+          <summary>
+            Unresolved legacy models need attention ({unresolved.length})
+          </summary>
+          <p>
+            These meshes are not members of a named design group. Filename
+            labels are not product-version ownership.
+          </p>
+          <ul>
+            {unresolved.map((entry) => (
+              <li key={entry.key}>
+                <Link
+                  href={`${baseUrl}?tab=models&version=${encodeURIComponent(entry.version)}&file=${encodeURIComponent(entry.asset.name)}`}
+                  scroll={false}
+                >
+                  {entry.asset.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!!visibleGroups.length && (
+        <section className="assembly-cards" aria-label="Product assemblies">
+          {visibleGroups
+            .filter((group) => group.kind !== "coupon")
+            .map((group) => {
+              const preview = previews.find(
+                (preview) =>
+                  preview.groupId === group.id &&
+                  preview.revision === group.revision,
+              );
+              const packaged = assets.find(
+                (asset) => asset.name === group.package && !asset.missing,
+              );
+              return (
+                <article className="assembly-card" key={group.id}>
+                  <Link
+                    href={overviewUrl(group)}
+                    scroll={false}
+                    aria-label={`Open ${group.name} overview`}
+                  >
+                    {preview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={assetUrl(preview.image.path)}
+                        width={preview.width}
+                        height={preview.height}
+                        alt={`${group.name} ${preview.kind === "component-layout" ? "component layout, not assembled" : "authored assembly"}`}
+                      />
+                    ) : (
+                      <span className="assembly-card-placeholder">
+                        <Box size={30} />
+                        Interactive component inspection
+                      </span>
+                    )}
+                    <h3>{group.name}</h3>
+                  </Link>
+                  <Badge>
+                    {group.id === design?.primary_group
+                      ? "Primary product"
+                      : (group.kind ?? "Product assembly")}
+                  </Badge>
+                  <p>{group.description}</p>
+                  <small>
+                    {group.revision} ·{" "}
+                    {group.parts.reduce((sum, part) => sum + part.quantity, 0)}{" "}
+                    physical parts
+                  </small>
+                  {preview?.kind === "component-layout" && (
+                    <p className="stl-evidence-note">
+                      Component layout — assembly placement unavailable
+                    </p>
+                  )}
+                  {packaged && (
+                    <a
+                      className="text-link"
+                      href={assetUrl(packaged.path, true)}
+                    >
+                      Download {group.name} 3MF
+                    </a>
+                  )}
+                </article>
+              );
+            })}
+          {visibleGroups.some((group) => group.kind === "coupon") && (
+            <details className="coupon-groups">
+              <summary>Calibration coupons and test groups</summary>
+              {visibleGroups
+                .filter((group) => group.kind === "coupon")
+                .map((group) => (
+                  <Link
+                    key={group.id}
+                    href={overviewUrl(group)}
+                    scroll={false}
+                    className="text-link"
+                  >
+                    {group.name} · Coupon, not the product
+                  </Link>
+                ))}
+            </details>
+          )}
+        </section>
       )}
       {!selected ? (
         <div className="empty">
@@ -341,11 +536,13 @@ export function ModelBrowser({
               );
             })}
             {!!ungrouped.length && (
-              <details className="model-group" open>
+              <details className="model-group" open={!design}>
                 <summary>
                   <Box size={14} />
                   <span>
-                    {groups.length ? "Ungrouped models" : "STL models"}
+                    {groups.length
+                      ? "Unresolved legacy models — needs attention"
+                      : "STL models"}
                     <small>{ungrouped.length} files</small>
                   </span>
                 </summary>
@@ -428,6 +625,11 @@ export function ModelBrowser({
               <GroupOverview
                 key={`${overviewGroup.id}:${previews.find((preview) => preview.groupId === overviewGroup.id)?.image.path}`}
                 group={overviewGroup}
+                assets={assets}
+                issues={issues.filter((issue) =>
+                  issue.includes(overviewGroup.name),
+                )}
+                productId={productId}
                 preview={previews.find(
                   (preview) =>
                     preview.groupId === overviewGroup.id &&
