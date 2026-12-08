@@ -20,6 +20,7 @@ packages/*
 packages/contracts/*
 !packages/contracts/package.json
 !packages/contracts/index.js
+!packages/contracts/versions.js
 !packages/contracts/index.d.ts
 !packages/contracts/schema
 apps/engineer_ui/*
