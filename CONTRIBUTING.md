@@ -37,8 +37,9 @@ Python is optional and limited to Blender SDK checks and Spec Kit tooling.
 When changing `template/blender/`, run:
 
 ```bash
-uv run --group blender ruff check template/blender
-uv run --group blender ruff format --check template/blender
+uv run --group blender pytest -q
+uv run --group blender ruff check template/blender test
+uv run --group blender ruff format --check template/blender test
 BLENDER_PATH="$(command -v blender)" npx tsx --test apps/aps_cli/test/previews.test.ts
 ```
 
