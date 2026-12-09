@@ -207,17 +207,10 @@ export async function generateGroupPreviews(
   const product = loadProduct(productDir);
   const errors = await verifyGroups(productDir, groups, false);
   if (errors.length) throw new Error(errors.join("\n"));
-  if (options.config)
-    return authored(
-      productDir,
-      groups,
-      options.config,
-      options.blender ?? process.env.BLENDER_PATH ?? "blender",
-    );
   const outputs: string[] = [];
   let remaining = groups;
-  const configured = "review/group-preview-config.json";
-  if (existsSync(resolveGroupAsset(productDir, configured))) {
+  const configured = options.config ?? "review/group-preview-config.json";
+  if (options.config || existsSync(resolveGroupAsset(productDir, configured))) {
     outputs.push(
       ...(await authored(
         productDir,
@@ -243,8 +236,24 @@ export async function generateGroupPreviews(
       const entry = saved.groups?.[0];
       const image = resolveGroupAsset(productDir, imagePath);
       if (
-        !isDeepStrictEqual(entry?.group, group) ||
-        entry?.image !== imagePath ||
+        saved.schema_version !== "1.0" ||
+        saved.product !== product.slug ||
+        !Array.isArray(saved.groups) ||
+        saved.groups.length !== 1 ||
+        entry?.kind !== "component-layout" ||
+        entry.width !== 960 ||
+        entry.height !==
+          100 + Math.ceil(group.parts.length / Math.min(3, group.parts.length)) * 320 ||
+        !isDeepStrictEqual(
+          entry.mesh_hashes,
+          Object.fromEntries(
+            group.parts.flatMap((part) =>
+              part.meshes.map((mesh) => [mesh.asset, mesh.sha256]),
+            ),
+          ),
+        ) ||
+        !isDeepStrictEqual(entry.group, group) ||
+        entry.image !== imagePath ||
         !existsSync(image) ||
         digest(readFileSync(image)) !== entry.image_sha256
       )

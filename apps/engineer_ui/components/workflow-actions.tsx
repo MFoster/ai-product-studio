@@ -107,7 +107,9 @@ export function WorkflowActions({
         <p>
           Start a fresh version state with{" "}
           <code>
-            aps workflow select-version {productId} {version ?? "VERSION"}
+            aps workflow select-version{" "}
+            {`product-line/${productId.split("/")[0]}/variant/${productId.split("/")[1]}/${productId.split("/")[2]}`}{" "}
+            {version ?? "VERSION"}
           </code>
           . Use <code>--bind-legacy --approval REF</code> only when explicitly
           mapping reviewed legacy records.
