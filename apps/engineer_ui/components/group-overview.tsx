@@ -74,7 +74,11 @@ export function GroupOverview({
             )}
             <p>Generate a verified component layout, then refresh:</p>
             <code>
-              aps assets preview {productId ?? "PRODUCT"} --group {group.id}
+              aps assets preview{" "}
+              {productId
+                ? `product-line/${productId.split("/")[0]}/variant/${productId.split("/")[1]}/${productId.split("/")[2]}`
+                : "PRODUCT"}{" "}
+              --group {group.id}
             </code>
           </div>
           <label>

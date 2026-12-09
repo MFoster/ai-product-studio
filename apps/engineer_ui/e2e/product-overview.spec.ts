@@ -88,7 +88,7 @@ test("latest without imagery never substitutes the photographed older design and
     "not an assembled product",
   );
   await expect(page.locator(".group-overview")).toContainText(
-    "aps assets preview demo/default/no-image --group product-v003",
+    "aps assets preview product-line/demo/variant/default/no-image --group product-v003",
   );
   await expect(page.locator(".stl-viewport canvas")).toBeVisible();
 });
@@ -286,6 +286,11 @@ test("legacy unbound evidence and ambiguous briefs are visible and cannot mutate
   await expect(
     page.getByRole("region", { name: "Workflow actions" }),
   ).toContainText("version-unbound");
+  await expect(
+    page.getByRole("region", { name: "Workflow actions" }),
+  ).toContainText(
+    "aps workflow select-version product-line/demo/variant/default/legacy VERSION",
+  );
   await expect(
     page.getByRole("button", { name: "Record print result" }),
   ).toBeDisabled();

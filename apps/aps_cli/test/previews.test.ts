@@ -119,6 +119,106 @@ test("component previews render visible colored geometry with quantities and rep
   }
 });
 
+test("component preview caches reject corrupted provenance", async () => {
+  const { directory, group } = fixture();
+  try {
+    const [image] = await generateGroupPreviews(directory, [group]);
+    const fingerprint = image.split("/")[1].slice("groups-".length);
+    const reportFile = path.join(
+      directory,
+      `review/group-previews-${fingerprint}.json`,
+    );
+    const original = JSON.parse(readFileSync(reportFile, "utf8"));
+    const corruptions = [
+      (report: any) => delete report.schema_version,
+      (report: any) => (report.product = "other"),
+      (report: any) => (report.groups[0].kind = "assembled"),
+      (report: any) => (report.groups[0].width = 1),
+      (report: any) => (report.groups[0].height = 1),
+      (report: any) => delete report.groups[0].mesh_hashes,
+      (report: any) => (report.groups[0].mesh_hashes.extra = "wrong"),
+      (report: any) =>
+        (report.groups[0].mesh_hashes[group.parts[0].meshes[0].asset] =
+          "wrong"),
+    ];
+    for (const corrupt of corruptions) {
+      const report = structuredClone(original);
+      corrupt(report);
+      writeFileSync(reportFile, JSON.stringify(report));
+      await assert.rejects(
+        generateGroupPreviews(directory, [group]),
+        /Cached preview is corrupt/,
+      );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("explicit authored config also generates remaining component layouts", async () => {
+  const { directory, group } = fixture();
+  try {
+    const coupon = structuredClone(group);
+    coupon.id = "coupon-v001";
+    coupon.package = "package/coupon-v001.3mf";
+    mkdirSync(path.join(directory, "review"), { recursive: true });
+    mkdirSync(path.join(directory, "source"), { recursive: true });
+    const source = Buffer.from("source");
+    writeFileSync(path.join(directory, "source/model.blend"), source);
+    const hash = (data: Buffer | string) =>
+      createHash("sha256").update(data).digest("hex");
+    const exportReport = JSON.stringify({
+      source: "source/model.blend",
+      source_sha256: hash(source),
+    });
+    writeFileSync(path.join(directory, "review/export.json"), exportReport);
+    const shoot = "20261208T000000Z";
+    const config = {
+      product: directory,
+      groups: [group],
+      export_report: "review/export.json",
+      shoot,
+    };
+    writeFileSync(
+      path.join(directory, "review/custom-config.json"),
+      JSON.stringify(config),
+    );
+    const authoredImage = `preview/groups-${shoot}/${group.id}.png`;
+    mkdirSync(path.dirname(path.join(directory, authoredImage)), {
+      recursive: true,
+    });
+    const imageBytes = Buffer.from("cached authored image");
+    writeFileSync(path.join(directory, authoredImage), imageBytes);
+    writeFileSync(
+      path.join(directory, `review/group-previews-${shoot}.json`),
+      JSON.stringify({
+        product: "sample",
+        source_sha256: hash(source),
+        export_report_sha256: hash(exportReport),
+        groups: [
+          { group, image: authoredImage, image_sha256: hash(imageBytes) },
+        ],
+      }),
+    );
+    const outputs = await generateGroupPreviews(directory, [group, coupon], {
+      config: "review/custom-config.json",
+    });
+    assert.equal(outputs[0], authoredImage);
+    assert.match(
+      outputs[1],
+      /^preview\/groups-[a-f0-9]{64}\/coupon-v001\.png$/,
+    );
+    assert.deepEqual(
+      await generateGroupPreviews(directory, [group, coupon], {
+        config: "review/custom-config.json",
+      }),
+      outputs,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("preview generation rejects changed and non-manifold meshes without success-shaped reports", async () => {
   const { directory, group, stl } = fixture();
   try {

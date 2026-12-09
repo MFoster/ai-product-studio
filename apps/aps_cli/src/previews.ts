@@ -243,7 +243,9 @@ export async function generateGroupPreviews(
         entry?.kind !== "component-layout" ||
         entry.width !== 960 ||
         entry.height !==
-          100 + Math.ceil(group.parts.length / Math.min(3, group.parts.length)) * 320 ||
+          100 +
+            Math.ceil(group.parts.length / Math.min(3, group.parts.length)) *
+              320 ||
         !isDeepStrictEqual(
           entry.mesh_hashes,
           Object.fromEntries(
