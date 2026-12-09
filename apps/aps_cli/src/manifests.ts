@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { parse } from "./yaml.js";
@@ -56,9 +56,11 @@ export type {
   AssetGroup,
   Assets,
   SliceProfile,
+  Versions,
 } from "@mfoster/aps-contracts";
 import {
   readSchema,
+  parseVersions,
   type WorkflowStage,
   type Workflow,
   type Product,
@@ -68,6 +70,7 @@ import {
   type AssetGroup,
   type Assets,
   type SliceProfile,
+  type Versions,
 } from "@mfoster/aps-contracts";
 
 function isMapping(value: unknown): value is Record<string, unknown> {
@@ -290,6 +293,16 @@ function validateGroupPaths(groups: AssetGroup[]): void {
       const meshes = new Set<string>();
       for (const mesh of part.meshes) {
         mesh.asset = productAssetPath(mesh.asset);
+        if (mesh.source) {
+          mesh.source.asset = productAssetPath(mesh.source.asset);
+          if (
+            !mesh.source.asset.startsWith("export/") ||
+            !mesh.source.asset.toLowerCase().endsWith(".stl")
+          )
+            throw new Error(
+              "copy provenance must reference a product-local exported STL",
+            );
+        }
         if (
           !mesh.asset.startsWith("export/") ||
           path.extname(mesh.asset).toLowerCase() !== ".stl"
@@ -332,11 +345,26 @@ export function loadWorkflow(productDir: string): Workflow {
 }
 
 export function loadProduct(productDir: string): Product {
-  return validate(path.join(productDir, "product.yaml"), "product", {
-    dimensions_mm: {},
-    components: [],
-    output_formats: ["blend", "stl", "3mf", "png"],
-  });
+  const product = validate<Product>(
+    path.join(productDir, "product.yaml"),
+    "product",
+    {
+      dimensions_mm: {},
+      components: [],
+      output_formats: ["blend", "stl", "3mf", "png"],
+    },
+  );
+  if (product.brief) product.brief = productAssetPath(product.brief);
+  return product;
+}
+
+export function loadVersions(productDir: string): Versions | null {
+  const file = path.join(productDir, "versions.yaml");
+  if (!existsSync(file)) return null;
+  const manifest = parseVersions(parse(readFileSync(file, "utf8")));
+  if (manifest.product !== loadProduct(productDir).slug)
+    throw new Error(`${file}: product identity mismatch`);
+  return manifest;
 }
 
 export function loadPrinter(file: string): Printer {
@@ -447,6 +475,20 @@ export function loadGroupManifest(file: string): {
 } {
   const manifest = validate<{ product: string; groups: AssetGroup[] }>(
     file,
+    "group",
+    { groups: [] },
+  );
+  validateGroupPaths(manifest.groups);
+  return manifest;
+}
+
+export function validateGroupManifest(data: unknown): {
+  product: string;
+  groups: AssetGroup[];
+} {
+  const manifest = validateData<{ product: string; groups: AssetGroup[] }>(
+    structuredClone(data),
+    "group manifest",
     "group",
     { groups: [] },
   );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
-import os from "node:os";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { stringify } from "yaml";
@@ -16,7 +16,12 @@ const hash = (content: string) =>
   createHash("sha256").update(content).digest("hex");
 
 async function fixture(t: TestContext) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "aps-web-"));
+  const root = await mkdtemp(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "fixtures/.aps-web-",
+    ),
+  );
   t.after(() => rm(root, { recursive: true, force: true }));
   async function put(relative: string, value: unknown, raw = false) {
     const target = path.join(root, relative);
@@ -83,6 +88,63 @@ test("reads live manifests and reports without inferring physical success", asyn
   );
   assert.deepEqual(document.data, { passed: true, dimensions: [1, 2, 3] });
   assert.equal(document.content, report);
+});
+
+test("catalog displays the active version state without inheriting legacy physical success", async (t) => {
+  const { root, put } = await fixture(t);
+  await put(`${productBase}/workflow.yaml`, {
+    schema_version: "1.0",
+    product: "widget",
+    current_stage: "release",
+    physical_print_status: "passed",
+    approvals: { "physical-print": "Legacy success" },
+    blockers: [],
+    history: [],
+    active_version: "v002",
+    version_states: {
+      v002: {
+        current_stage: "brief",
+        physical_print_status: "pending",
+        approvals: {},
+        blockers: [],
+        history: [],
+      },
+    },
+  });
+  const product = (await loadCatalog(root)).products[0];
+  assert.equal(product.stage, "brief");
+  assert.equal(product.physical, "pending");
+});
+
+test("missing explicit version primary images stay visible in catalog assets and findings", async (t) => {
+  const { root, put } = await fixture(t);
+  await put(`${productBase}/versions.yaml`, {
+    schema_version: "1.0",
+    product: "widget",
+    versions: [
+      {
+        id: "v001",
+        name: "First design",
+        order: 1,
+        groups: ["assembly"],
+        primary_group: "assembly",
+        primary_image: "preview/missing-primary.png",
+      },
+    ],
+  });
+  const product = (await loadCatalog(root)).products[0];
+  assert.equal(
+    product.assets.find((asset) => asset.name === "preview/missing-primary.png")
+      ?.missing,
+    true,
+  );
+  assert.ok(
+    product.findings.some(
+      (finding) =>
+        finding.path.endsWith("/preview/missing-primary.png") &&
+        finding.severity === "error",
+    ),
+  );
 });
 
 test("authoritative groups override stale inventory metadata and retain named parts and quantities", async (t) => {
@@ -344,7 +406,7 @@ test("paths and symlinks cannot escape the studio or expose non-product files", 
   ]) {
     await assert.rejects(() => safePath(root, relative), FileAccessError);
   }
-  await symlink(os.tmpdir(), path.join(root, productBase, "outside"));
+  await symlink(path.dirname(root), path.join(root, productBase, "outside"));
   await assert.rejects(
     () => safePath(root, `${productBase}/outside`),
     /outside the catalog/,

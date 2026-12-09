@@ -20,8 +20,18 @@ export function resolveGroupPreviews(
   const findings: Finding[] = [];
   const seen = new Set<string>();
   const byName = new Map(assets.map((asset) => [asset.name, asset]));
-  for (const report of [...reports].sort((a, b) =>
-    b.path.localeCompare(a.path),
+  const candidates = reports.flatMap((report) =>
+    Array.isArray(report.data.groups)
+      ? report.data.groups.map((group) => ({
+          ...report,
+          data: { ...report.data, groups: [group] },
+          priority:
+            isRecord(group) && group.kind === "component-layout" ? 1 : 0,
+        }))
+      : [{ ...report, priority: 0 }],
+  );
+  for (const report of candidates.sort(
+    (a, b) => a.priority - b.priority || b.path.localeCompare(a.path),
   )) {
     function problem(message: string) {
       findings.push({
@@ -54,7 +64,6 @@ export function resolveGroupPreviews(
           group.id === snapshot.id && group.revision === snapshot.revision,
       );
       if (!current || seen.has(current.id)) continue;
-      seen.add(current.id);
       if (JSON.stringify(snapshot) !== JSON.stringify(current)) {
         problem(
           `${current.name} has changed since its assembly image was rendered.`,
@@ -63,6 +72,36 @@ export function resolveGroupPreviews(
       }
       const image = byName.get(text(item.image));
       const source = byName.get(text(report.data.source));
+      const kind = item.kind ?? "authored-assembly";
+      if (kind !== "authored-assembly" && kind !== "component-layout") {
+        problem(`${current.name} has an unknown preview kind.`);
+        continue;
+      }
+      if (kind === "component-layout") {
+        const hashes = item.mesh_hashes;
+        const meshes = current.parts.flatMap((part) => part.meshes);
+        if (
+          !isRecord(hashes) ||
+          meshes.some((mesh) => {
+            const asset = byName.get(mesh.asset);
+            return (
+              hashes[mesh.asset] !== mesh.sha256 ||
+              !asset ||
+              asset.missing ||
+              asset.sizeMismatch ||
+              !asset.inventoryValid ||
+              asset.expectedHash !== mesh.sha256
+            );
+          }) ||
+          Object.keys(hashes).length !==
+            new Set(meshes.map((mesh) => mesh.asset)).size
+        ) {
+          problem(
+            `${current.name} component-layout mesh provenance is missing or stale; regenerate with aps assets preview.`,
+          );
+          continue;
+        }
+      }
       if (
         !image ||
         !image.name.startsWith("preview/") ||
@@ -77,12 +116,13 @@ export function resolveGroupPreviews(
         continue;
       }
       if (
-        !source ||
-        !source.name.startsWith("source/") ||
-        source.missing ||
-        source.sizeMismatch ||
-        !source.inventoryValid ||
-        source.expectedHash !== report.data.source_sha256
+        kind === "authored-assembly" &&
+        (!source ||
+          !source.name.startsWith("source/") ||
+          source.missing ||
+          source.sizeMismatch ||
+          !source.inventoryValid ||
+          source.expectedHash !== report.data.source_sha256)
       ) {
         problem(
           `${current.name} source is missing or disagrees with the recorded render provenance.`,
@@ -110,7 +150,9 @@ export function resolveGroupPreviews(
         image,
         width,
         height,
+        kind,
       });
+      seen.add(current.id);
     }
   }
   return { previews, findings };

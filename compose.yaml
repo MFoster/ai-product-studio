@@ -5,6 +5,7 @@ services:
       target: ui
     environment:
       APS_STUDIO_ROOT: /studio
+      APS_UI_READ_ONLY: "1"
     user: "${APS_UID:-1000}:${APS_GID:-1000}"
     ports:
       - "127.0.0.1:${APS_UI_PORT:-3000}:3000"

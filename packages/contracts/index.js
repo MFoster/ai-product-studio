@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+export { parseVersions, resolveVersions } from "./versions.js";
 
 export const schemaNames = Object.freeze([
   "studio",
@@ -9,6 +10,7 @@ export const schemaNames = Object.freeze([
   "product",
   "asset",
   "group",
+  "versions",
   "material",
   "workflow",
   "printer",
@@ -16,8 +18,9 @@ export const schemaNames = Object.freeze([
   "release",
 ]);
 
-export const schemaDirectory = fileURLToPath(
-  new URL("./schema/", import.meta.url),
+export const schemaDirectory = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "schema",
 );
 
 export function readSchema(name) {

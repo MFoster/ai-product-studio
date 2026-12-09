@@ -4,6 +4,8 @@ import { parse } from "yaml";
 import { isMissing, safePath, studioRoot, within } from "./files";
 import { parseModelGroups } from "./model-groups";
 import { resolveGroupPreviews } from "./group-previews";
+import { parseProductVersions } from "./product-versions";
+import { getWorkflowReadiness } from "./workflow-server";
 import {
   isRecord,
   strings,
@@ -155,6 +157,22 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
         const start = findings.length;
         const productManifest = await manifest(`${productBase}/product.yaml`);
         const workflow = await manifest(`${productBase}/workflow.yaml`);
+        let activeState: RecordData = workflow;
+        if (workflow.active_version) {
+          try {
+            activeState = (
+              await getWorkflowReadiness(`${line}/${variant}/${slug}`, root)
+            ).state as unknown as RecordData;
+          } catch {
+            activeState = {
+              current_stage: "unknown",
+              physical_print_status: "pending",
+              blockers: [
+                "Active version state is unavailable. Repair workflow.yaml; legacy success was not inherited.",
+              ],
+            };
+          }
+        }
         const diskFiles = await files(root, productBase);
         const inventoryPath = `${productBase}/assets.yaml`;
         const inventory = diskFiles.includes(inventoryPath)
@@ -219,6 +237,16 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           );
         }
         const groups = definitions.groups;
+        const versionsPath = `${productBase}/versions.yaml`;
+        const versionData = parseProductVersions(
+          diskFiles.includes(versionsPath)
+            ? await manifest(versionsPath)
+            : undefined,
+          groups,
+          slug,
+        );
+        for (const message of versionData.errors)
+          report("error", `Version metadata: ${message}`, versionsPath);
         if (!diskFiles.includes(inventoryPath))
           report(
             "warning",
@@ -293,12 +321,18 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
             ),
           ]),
         );
+        const versionReferences = new Set(
+          versionData.versions.flatMap((version) =>
+            version.primary_image ? [version.primary_image] : [],
+          ),
+        );
         const candidates = new Set([
           ...diskFiles
             .map((file) => file.slice(productBase.length + 1))
             .filter((file) => !ignored.has(path.basename(file))),
           ...records.keys(),
           ...groupReferences,
+          ...versionReferences,
         ]);
         for (const group of groups) {
           for (const part of group.parts) {
@@ -330,7 +364,8 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           try {
             const location = await safePath(root, full);
             if (
-              groupReferences.has(relative) &&
+              (groupReferences.has(relative) ||
+                versionReferences.has(relative)) &&
               !within(productLocation, location)
             )
               throw new Error(
@@ -383,10 +418,30 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
         const previewReports = await Promise.all(
           diskFiles
             .filter((file) =>
-              /\/review\/group-previews-\d{8}T\d{6}Z\.json$/.test(file),
+              /\/review\/group-previews-[a-zA-Z0-9_-]+\.json$/.test(file),
             )
             .map(async (file) => ({ path: file, data: await manifest(file) })),
         );
+        if (versionData.versions.length) {
+          const owned = new Set(
+            groups.flatMap((group) =>
+              group.parts.flatMap((part) =>
+                part.meshes.map((mesh) => mesh.asset),
+              ),
+            ),
+          );
+          for (const asset of assets)
+            if (
+              asset.format === "stl" &&
+              !owned.has(asset.name) &&
+              !versionData.archivedAssets.includes(asset.name)
+            )
+              report(
+                "warning",
+                `Unresolved STL is not owned by a named version group: ${asset.name}. Define its purpose or archive migration provenance.`,
+                versionsPath,
+              );
+        }
         const groupPreviews = resolveGroupPreviews(
           previewReports,
           groups,
@@ -408,14 +463,16 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           path: productBase,
           name: text(productManifest.name, slug),
           summary: text(productManifest.summary),
-          stage: text(workflow.current_stage, "unknown"),
-          physical: text(workflow.physical_print_status, "unknown"),
+          stage: text(activeState.current_stage, "unknown"),
+          physical: text(activeState.physical_print_status, "unknown"),
           updated,
           manifest: productManifest,
           workflow,
-          blockers: strings(workflow.blockers),
+          blockers: strings(activeState.blockers),
           assets,
           groups,
+          versions: versionData.versions,
+          archivedAssets: versionData.archivedAssets,
           groupPreviews: groupPreviews.previews,
           findings: productFindings,
         };

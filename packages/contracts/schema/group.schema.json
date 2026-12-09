@@ -16,6 +16,10 @@
         "layout": {
           "$ref": "#/$defs/GroupLayout"
         },
+        "kind": {
+          "type": "string",
+          "enum": ["product", "subassembly", "coupon"]
+        },
         "materials": {
           "items": {
             "$ref": "#/$defs/GroupMaterial"
@@ -132,6 +136,15 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Sha256",
           "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset", "sha256"],
+          "properties": {
+            "asset": { "type": "string" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
         }
       },
       "required": [

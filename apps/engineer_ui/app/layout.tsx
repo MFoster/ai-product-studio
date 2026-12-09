@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronRight, FolderOpen } from "lucide-react";
 import { Navigation } from "@/components/navigation";
 import { getCatalog } from "@/lib/server";
+import { workflowWritable } from "@/lib/workflow-server";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,7 +11,8 @@ export const metadata: Metadata = {
     default: "Overview | AI Product Studio",
     template: "%s | AI Product Studio",
   },
-  description: "A read-only window into your printable product catalog.",
+  description:
+    "Local product design review and version-bound workflow evidence.",
   robots: { index: false, follow: false },
 };
 export const dynamic = "force-dynamic";
@@ -29,6 +31,7 @@ export default async function RootLayout({
           Skip to content
         </a>
         <Navigation
+          writable={workflowWritable()}
           lines={catalog.lines.map((line) => ({
             slug: line.slug,
             name: line.name,
@@ -47,7 +50,9 @@ export default async function RootLayout({
             </div>
             <span className="local-label">
               <span className="live-dot" /> LOCAL STUDIO{" "}
-              <span className="read-only">Read only</span>
+              <span className="read-only">
+                {workflowWritable() ? "Local workflow actions" : "Read only"}
+              </span>
             </span>
           </div>
           <main id="main">{children}</main>

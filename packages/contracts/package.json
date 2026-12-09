@@ -7,18 +7,23 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./versions": {
+      "types": "./index.d.ts",
+      "default": "./versions.js"
     }
   },
   "files": [
     "index.js",
     "index.d.ts",
+    "versions.js",
     "schema"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit --strict --skipLibCheck --module nodenext --target es2022 index.d.ts",
     "lint": "npm run typecheck",
-    "format:check": "prettier --check index.js index.d.ts package.json test"
+    "format:check": "prettier --check index.js versions.js index.d.ts package.json test"
   },
   "devDependencies": {
     "ajv": "^8.17.1",

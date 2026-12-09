@@ -1,5 +1,32 @@
 {
   "$defs": {
+    "WorkflowState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "current_stage",
+        "approvals",
+        "blockers",
+        "physical_print_status",
+        "history"
+      ],
+      "properties": {
+        "current_stage": { "$ref": "#/$defs/WorkflowStage" },
+        "approvals": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "blockers": { "type": "array", "items": { "type": "string" } },
+        "physical_print_status": {
+          "enum": ["pending", "passed", "failed"],
+          "type": "string"
+        },
+        "history": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WorkflowEvent" }
+        }
+      }
+    },
     "WorkflowEvent": {
       "additionalProperties": false,
       "properties": {
@@ -16,28 +43,29 @@
           "$ref": "#/$defs/WorkflowStage"
         }
       },
-      "required": [
-        "stage",
-        "at",
-        "note"
-      ],
+      "required": ["stage", "at", "note"],
       "title": "WorkflowEvent",
       "type": "object"
     },
     "WorkflowStage": {
-      "enum": [
-        "brief",
-        "design",
-        "review",
-        "print-validation",
-        "release"
-      ],
+      "enum": ["brief", "design", "review", "print-validation", "release"],
       "title": "WorkflowStage",
       "type": "string"
     }
   },
   "additionalProperties": false,
   "properties": {
+    "active_version": {
+      "anyOf": [
+        { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        { "type": "null" }
+      ]
+    },
+    "version_states": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+      "additionalProperties": { "$ref": "#/$defs/WorkflowState" }
+    },
     "approvals": {
       "additionalProperties": {
         "type": "string"
@@ -65,11 +93,7 @@
     },
     "physical_print_status": {
       "default": "pending",
-      "enum": [
-        "pending",
-        "passed",
-        "failed"
-      ],
+      "enum": ["pending", "passed", "failed"],
       "title": "Physical Print Status",
       "type": "string"
     },
@@ -85,9 +109,7 @@
       "type": "string"
     }
   },
-  "required": [
-    "product"
-  ],
+  "required": ["product"],
   "title": "WorkflowManifest",
   "type": "object"
 }

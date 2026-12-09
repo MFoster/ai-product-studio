@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { inventoryProduct } from "./assets.js";
@@ -16,6 +16,14 @@ import {
 import { legacyInventory } from "./legacy-assets.js";
 import { loadWorkflow, type WorkflowStage } from "./manifests.js";
 import { buildPackages } from "./packages.js";
+import { loadGroups } from "./groups.js";
+import { generateGroupPreviews } from "./previews.js";
+import {
+  createVersion,
+  migrateVersions,
+  type VersionMappings,
+} from "./versions.js";
+import { parse } from "./yaml.js";
 import { formatGeneral } from "./numbers.js";
 import { expandUserPath, joinRoot, resolvePath as resolve } from "./paths.js";
 import { Prompts } from "./prompts.js";
@@ -32,8 +40,10 @@ import { capture, listProfiles } from "./slicer.js";
 import { validateStudio } from "./validation.js";
 import {
   advance,
+  activeWorkflowState,
   createRelease,
   printResult,
+  selectVersion,
   workflowOrder,
 } from "./workflow.js";
 
@@ -112,6 +122,7 @@ async function run(args: string[]): Promise<void> {
   const isWorkflow = command === "workflow";
   const isRelease = command === "release";
   const isSlicer = command === "slicer";
+  const isVersion = command === "version";
   if (
     !isInit &&
     ![
@@ -127,6 +138,7 @@ async function run(args: string[]): Promise<void> {
       "validate",
       "config",
       "toolkit",
+      "version",
     ].includes(command)
   ) {
     throw new UsageError(
@@ -149,7 +161,9 @@ async function run(args: string[]): Promise<void> {
       : isSchema
         ? args[1] !== "write"
         : isWorkflow
-          ? !["status", "advance", "print-result"].includes(args[1])
+          ? !["status", "advance", "print-result", "select-version"].includes(
+              args[1],
+            )
           : isRelease
             ? args[1] !== "create"
             : isSlicer
@@ -157,8 +171,10 @@ async function run(args: string[]): Promise<void> {
               : isAssets
                 ? !["inventory", "package", "legacy-inventory"].includes(
                     args[1],
-                  )
-                : args[1] !== "create")
+                  ) && args[1] !== "preview"
+                : isVersion
+                  ? !["create", "migrate"].includes(args[1])
+                  : args[1] !== "create")
   ) {
     throw new UsageError(
       args[1].startsWith("-")
@@ -244,13 +260,17 @@ async function run(args: string[]): Promise<void> {
                 : 1
               : isAssets
                 ? 1
-                : isRegistry || isToolkit || isSchema
-                  ? 0
-                  : command === "product-line"
-                    ? 1
-                    : command === "variant"
-                      ? 2
-                      : 3;
+                : isVersion
+                  ? args[1] === "create"
+                    ? 2
+                    : 1
+                  : isRegistry || isToolkit || isSchema
+                    ? 0
+                    : command === "product-line"
+                      ? 1
+                      : command === "variant"
+                        ? 2
+                        : 3;
   if (!isInit && positionals.length < count) {
     const names = positionalNames(
       args.slice(0, isConfig || isValidate ? 1 : 2),
@@ -277,6 +297,7 @@ async function run(args: string[]): Promise<void> {
     !isWorkflow &&
     !isRelease &&
     !isSlicer &&
+    !isVersion &&
     typeof name !== "string"
   )
     throw new UsageError("Missing option '--name'.");
@@ -296,6 +317,13 @@ async function run(args: string[]): Promise<void> {
     typeof values.evidence !== "string"
   )
     throw new UsageError("Missing option '--evidence'.");
+  if (
+    isWorkflow &&
+    args[1] === "select-version" &&
+    values["bind-legacy"] &&
+    typeof values.approval !== "string"
+  )
+    throw new UsageError("--bind-legacy requires --approval.");
   if (isInit) {
     const target = initialize(
       resolve(positionals[0] ?? "."),
@@ -307,6 +335,10 @@ async function run(args: string[]): Promise<void> {
     );
     return;
   }
+  if (isVersion && args[1] === "create" && typeof values.from !== "string")
+    throw new UsageError("Missing option '--from'.");
+  if (isVersion && values.apply && values["dry-run"])
+    throw new UsageError("--apply and --dry-run cannot be combined.");
   const root = studioRoot(
     typeof values.root === "string" ? values.root : undefined,
   );
@@ -360,9 +392,51 @@ async function run(args: string[]): Promise<void> {
       console.log(
         `Built ${packages.length} group packages; run aps assets inventory next.`,
       );
+    } else if (args[1] === "preview") {
+      const groups =
+        typeof values.group === "string"
+          ? loadGroups(productDir).filter((group) => group.id === values.group)
+          : undefined;
+      if (groups && !groups.length)
+        throw new Error(`Unknown group: ${values.group}`);
+      const previews = await generateGroupPreviews(productDir, groups, {
+        config: typeof values.config === "string" ? values.config : undefined,
+        blender:
+          typeof values.blender === "string" ? values.blender : undefined,
+      });
+      for (const file of previews) console.log(file);
+      console.log(
+        `Generated ${previews.length} previews; inventoried ${await inventoryProduct(productDir)} assets`,
+      );
     } else {
       console.log(`Inventoried ${await inventoryProduct(productDir)} assets`);
     }
+    return;
+  }
+  if (isVersion) {
+    const productDir = resolve(joinRoot(root, positionals[0]));
+    const mappings =
+      typeof values.mapping === "string"
+        ? (parse(
+            readFileSync(resolve(joinRoot(root, values.mapping)), "utf8"),
+          ) as VersionMappings)
+        : undefined;
+    const order =
+      typeof values.order === "string" ? Number(values.order) : undefined;
+    if (order !== undefined && (!Number.isSafeInteger(order) || order < 0))
+      throw new UsageError("--order must be a nonnegative safe integer.");
+    const options = { root, apply: values.apply === true, mappings };
+    const plan =
+      args[1] === "create"
+        ? await createVersion(productDir, positionals[1], {
+            ...options,
+            from: String(values.from),
+            name: typeof values.name === "string" ? values.name : undefined,
+            order,
+          })
+        : await migrateVersions(productDir, options);
+    console.log(JSON.stringify(plan, null, 2));
+    if (plan.findings.length) process.exitCode = 1;
     return;
   }
   if (isWorkflow || isRelease) {
@@ -379,8 +453,23 @@ async function run(args: string[]): Promise<void> {
       console.log(`Created immutable release manifest ${destination}`);
     } else if (args[1] === "status") {
       const workflow = loadWorkflow(productDir);
+      const state = activeWorkflowState(workflow);
       console.log(
-        `${workflow.product}: ${workflow.current_stage}; print=${workflow.physical_print_status}; blockers=${workflow.blockers.length}`,
+        `${workflow.product}: ${state.current_stage}; print=${state.physical_print_status}; blockers=${state.blockers.length}${workflow.active_version ? `; version=${workflow.active_version}` : ""}`,
+      );
+    } else if (args[1] === "select-version") {
+      const workflow = selectVersion(productDir, positionals[1], {
+        bindLegacy: values["bind-legacy"] === true,
+        approval:
+          typeof values.approval === "string" ? values.approval : undefined,
+        expectedState:
+          typeof values["expected-state"] === "string"
+            ? values["expected-state"]
+            : undefined,
+      });
+      const state = activeWorkflowState(workflow);
+      console.log(
+        `Selected ${workflow.product} version ${workflow.active_version}: ${state.current_stage}; print=${state.physical_print_status}`,
       );
     } else if (args[1] === "advance") {
       if (typeof values.note !== "string" || !isWorkflowStage(positionals[1]))
@@ -391,13 +480,15 @@ async function run(args: string[]): Promise<void> {
         values.note,
         typeof values.approval === "string" ? values.approval : undefined,
       );
-      console.log(`Advanced ${workflow.product} to ${workflow.current_stage}`);
+      console.log(
+        `Advanced ${workflow.product} to ${activeWorkflowState(workflow).current_stage}`,
+      );
     } else {
       if (typeof values.evidence !== "string")
         throw new Error("Missing required evidence");
       const workflow = printResult(productDir, positionals[1], values.evidence);
       console.log(
-        `Recorded physical print status: ${workflow.physical_print_status}`,
+        `Recorded physical print status: ${activeWorkflowState(workflow).physical_print_status}`,
       );
     }
     return;

@@ -24,6 +24,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { parse } from "yaml";
+import { readSchema } from "@mfoster/aps-contracts";
 import { readArchiveEntry } from "../src/archive.js";
 import {
   baseline,
@@ -311,7 +312,9 @@ test("shell completion preserves established contracts for commands, options, ch
       assert.equal(actual.status, expected.status, `${shell}: ${entry.words}`);
       const legacyCompletions = actual.stdout
         .replace(/\n"toolkit":"[^"]*"/g, "")
-        .replace(/^toolkit(?:[\t:].*)?\n/gm, "");
+        .replace(/\n"version":"[^"]*"/g, "")
+        .replace(/\n"select-version":"[^"]*"/g, "")
+        .replace(/^(?:toolkit|version|select-version)(?:[\t:].*)?\n/gm, "");
       assert.equal(
         legacyCompletions,
         expected.stdout,
@@ -1508,7 +1511,7 @@ test("schema generation preserves established contracts and removes only stale g
     writeFileSync(path.join(root, "schema/custom.json"), "{}");
     const result = command(["schema", "write", "--root", root]);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Wrote 11 schemas/);
+    assert.match(result.stdout, /Wrote 12 schemas/);
     assert.ok(existsSync(path.join(root, "schema/custom.json")));
     assert.ok(!existsSync(path.join(root, "schema/stale.schema.json")));
     assert.equal(
@@ -1516,10 +1519,23 @@ test("schema generation preserves established contracts and removes only stale g
       process.platform !== "win32",
     );
   }
-  assert.deepEqual(
-    snapshot(roots.node),
-    baselineSnapshot("snapshot-aps-node-schema", roots.node),
-  );
+  const actual = snapshot(roots.node);
+  const expected = baselineSnapshot("snapshot-aps-node-schema", roots.node);
+  // Approved version/evidence contract extensions have focused schema tests.
+  for (const name of [
+    "product",
+    "asset",
+    "group",
+    "workflow",
+    "release",
+    "versions",
+  ]) {
+    const file = `schema/${name}.schema.json`;
+    assert.deepEqual(JSON.parse(String(actual[file])), readSchema(name));
+    delete actual[file];
+    delete expected[file];
+  }
+  assert.deepEqual(actual, expected);
 });
 
 test("legacy asset inventory preserves established contracts without changing source files", (t) => {

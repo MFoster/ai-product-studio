@@ -61,7 +61,10 @@ def main():
                 raise ValueError("Repeated instances require explicit authored placement evidence")
             parents = set()
             for mesh in part["meshes"]:
-                record, component = components[mesh["asset"]]
+                original = mesh.get("source", {}).get("asset", mesh["asset"])
+                if original not in components:
+                    raise ValueError(f"Missing authored source-export mapping: {original}")
+                record, component = components[original]
                 if (
                     digest(product / mesh["asset"]) != mesh["sha256"]
                     or mesh["sha256"] != component["stl_sha256"]
@@ -159,7 +162,7 @@ def main():
             report_path,
             {
                 "schema_version": "1.0",
-                "product": product.name,
+                "product": config.get("product_slug", product.name),
                 "shoot": shoot,
                 "source": export["source"],
                 "source_sha256": digest(source),

@@ -6,7 +6,9 @@ export type {
   GroupMesh,
   GroupPart,
   ModelGroup,
+  ProductVersion,
 } from "@mfoster/aps-contracts";
+import type { ProductVersion } from "@mfoster/aps-contracts";
 
 export interface Finding {
   severity: "error" | "warning";
@@ -46,6 +48,8 @@ export interface Product {
   workflow: RecordData;
   assets: Asset[];
   groups: ModelGroup[];
+  versions?: ProductVersion[];
+  archivedAssets?: string[];
   groupPreviews: GroupPreview[];
   findings: Finding[];
   blockers: string[];
@@ -57,6 +61,7 @@ export interface GroupPreview {
   image: Asset;
   width: number;
   height: number;
+  kind?: "authored-assembly" | "component-layout";
 }
 
 export interface Variant {

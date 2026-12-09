@@ -38,9 +38,14 @@ When changing `template/blender/`, run:
 
 ```bash
 uv run --group blender pytest -q
-uv run --group blender ruff check template/blender test/test_bambu_package.py
-uv run --group blender ruff format --check template/blender test/test_bambu_package.py
+uv run --group blender ruff check template/blender test
+uv run --group blender ruff format --check template/blender test
+BLENDER_PATH="$(command -v blender)" npx tsx --test apps/aps_cli/test/previews.test.ts
 ```
+
+The authored-render test runs a real headless Blender scene and checks source
+preservation and copied-version provenance. It is skipped when `BLENDER_PATH`
+is not configured. The STL component-preview tests need only Node.
 
 Spec Kit's tracked
 skills and project files complement, rather than replace, the studio's

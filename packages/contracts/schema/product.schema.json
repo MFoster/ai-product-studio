@@ -39,6 +39,11 @@
   },
   "additionalProperties": false,
   "properties": {
+    "brief": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Canonical Brief"
+    },
     "components": {
       "items": {
         "$ref": "#/$defs/Component"
