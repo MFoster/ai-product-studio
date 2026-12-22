@@ -5,6 +5,7 @@ import type {
   ModelGroup,
   ProductVersion,
 } from "./types";
+import { isExportStl } from "./model-assets";
 
 export const UNVERSIONED = "__unversioned__";
 export const UNGROUPED = "__ungrouped__";
@@ -16,6 +17,7 @@ export interface ModelEntry {
   group?: ModelGroup;
   part?: GroupPart;
   material?: GroupMaterial;
+  evidence?: boolean;
 }
 
 export function modelEntries(
@@ -23,6 +25,7 @@ export function modelEntries(
   groups: ModelGroup[],
   versions: ProductVersion[] = [],
   archivedAssets: string[] = [],
+  selectedFile?: string | null,
 ): ModelEntry[] {
   const stls = assets.filter(
     (asset) => asset.format === "stl" && !archivedAssets.includes(asset.name),
@@ -52,7 +55,7 @@ export function modelEntries(
     }
   }
   for (const asset of stls
-    .filter((asset) => !grouped.has(asset.name))
+    .filter((asset) => isExportStl(asset) && !grouped.has(asset.name))
     .sort((a, b) =>
       b.name.localeCompare(a.name, undefined, { numeric: true }),
     )) {
@@ -60,6 +63,25 @@ export function modelEntries(
       /(?:^|[/_.-])(v\d+)(?=$|[/_.-])/i.exec(asset.name)?.[1].toLowerCase() ||
       UNVERSIONED;
     entries.push({ key: asset.name, asset, version });
+  }
+  const evidence = assets.find(
+    (asset) =>
+      asset.name === selectedFile &&
+      asset.format === "stl" &&
+      !grouped.has(asset.name) &&
+      (!isExportStl(asset) || archivedAssets.includes(asset.name)),
+  );
+  if (evidence) {
+    const version =
+      /(?:^|[/_.-])(v\d+)(?=$|[/_.-])/i
+        .exec(evidence.name)?.[1]
+        .toLowerCase() || UNVERSIONED;
+    entries.push({
+      key: evidence.name,
+      asset: evidence,
+      version,
+      evidence: true,
+    });
   }
   return entries;
 }

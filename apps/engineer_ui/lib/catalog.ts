@@ -5,6 +5,7 @@ import { isMissing, safePath, studioRoot, within } from "./files";
 import { parseModelGroups } from "./model-groups";
 import { resolveGroupPreviews } from "./group-previews";
 import { parseProductVersions } from "./product-versions";
+import { isExportStl } from "./model-assets";
 import { getWorkflowReadiness } from "./workflow-server";
 import {
   isRecord,
@@ -312,6 +313,7 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           "workflow.yaml",
           "assets.yaml",
           "AGENTS.md",
+          "versions.yaml",
         ]);
         const groupReferences = new Set(
           groups.flatMap((group) => [
@@ -432,7 +434,7 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           );
           for (const asset of assets)
             if (
-              asset.format === "stl" &&
+              isExportStl(asset) &&
               !owned.has(asset.name) &&
               !versionData.archivedAssets.includes(asset.name)
             )
@@ -472,6 +474,7 @@ export async function loadCatalog(root = studioRoot()): Promise<Catalog> {
           assets,
           groups,
           versions: versionData.versions,
+          hasVersionsManifest: diskFiles.includes(versionsPath),
           archivedAssets: versionData.archivedAssets,
           groupPreviews: groupPreviews.previews,
           findings: productFindings,

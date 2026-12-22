@@ -219,7 +219,10 @@ async function stagedPreviews(
   plan: VersionPlan,
 ): Promise<string[]> {
   const configFile = path.join(stage, "review/group-preview-config.json");
-  if (!existsSync(configFile)) return generateGroupPreviews(stage, plan.groups);
+  if (!existsSync(configFile))
+    return generateGroupPreviews(stage, plan.groups, {
+      reuseVerifiedPhotos: true,
+    });
   const original = readFileSync(configFile);
   const config = JSON.parse(original.toString("utf8"));
   const originalGroups = loadGroups(productDir);
@@ -259,7 +262,9 @@ async function stagedPreviews(
         "Legacy authored snapshots changed during migration; generated labeled component-layout previews. Update review/group-preview-config.json with current version-owned group snapshots to render an authored assembly.",
       );
     }
-    return await generateGroupPreviews(stage, plan.groups);
+    return await generateGroupPreviews(stage, plan.groups, {
+      reuseVerifiedPhotos: true,
+    });
   } finally {
     writeFileSync(configFile, original);
     rmSync(preserved, { force: true });

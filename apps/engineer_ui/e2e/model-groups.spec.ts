@@ -78,7 +78,7 @@ test("opening a group starts with its assembled image and keeps individual STL i
   await expect(page.locator(".stl-viewport canvas")).toBeVisible();
   await expect(image).toHaveCount(0);
   await page
-    .getByRole("link", { name: "View complete model", exact: true })
+    .getByRole("link", { name: "View group preview", exact: true })
     .click();
   await expect(image).toBeVisible();
   await page.goBack();

@@ -39,13 +39,13 @@ export function GroupOverview({
   return (
     <section
       className="group-overview"
-      aria-label="Complete model preview"
+      aria-label="Group preview"
       data-group={group.id}
     >
       <div className="section-heading">
         <h2>
           <ImageIcon size={17} />
-          {layout ? "Component layout" : "Complete model"}
+          {layout ? "Component layout" : `${group.name} group preview`}
         </h2>
         {preview && (
           <a

@@ -31,6 +31,12 @@ export function ProductOverview({
     (a, b) => b.order - a.order,
   )[0];
   const hero = latestProductImage(product);
+  const heroGroup = product.groups.find((group) =>
+    product.groupPreviews.some(
+      (preview) =>
+        preview.image.path === hero.asset?.path && preview.groupId === group.id,
+    ),
+  );
   const state = readiness?.state;
   const stage = state?.current_stage ?? product.stage;
   const requirements =
@@ -177,14 +183,14 @@ export function ProductOverview({
           </div>
           {hero.asset ? (
             <Link
-              href={`${baseUrl}?tab=models&version=${encodeURIComponent(latest!.id)}&overview=${encodeURIComponent(latest!.primary_group)}`}
+              href={`${baseUrl}?tab=models&version=${encodeURIComponent(latest!.id)}${heroGroup ? `&overview=${encodeURIComponent(heroGroup.id)}` : ""}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={assetUrl(hero.asset.path)}
                 alt={
-                  hero.kind === "component-layout"
-                    ? `${latest?.name} component layout — not assembled`
+                  heroGroup
+                    ? `${heroGroup.name} ${hero.kind === "component-layout" ? "component layout — not assembled" : "group preview"}`
                     : `${latest?.name} current design`
                 }
               />
@@ -195,6 +201,12 @@ export function ProductOverview({
               <Link href={`${baseUrl}?tab=models`}>
                 Inspect current components
               </Link>
+            </p>
+          )}
+          {hero.asset && heroGroup && (
+            <p>
+              Preview of {heroGroup.name} only; other design groups are not
+              shown.
             </p>
           )}
           {hero.kind === "component-layout" && (

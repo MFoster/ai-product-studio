@@ -49,6 +49,7 @@ export interface Product {
   assets: Asset[];
   groups: ModelGroup[];
   versions?: ProductVersion[];
+  hasVersionsManifest?: boolean;
   archivedAssets?: string[];
   groupPreviews: GroupPreview[];
   findings: Finding[];

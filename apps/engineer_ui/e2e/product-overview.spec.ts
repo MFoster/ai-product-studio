@@ -53,6 +53,9 @@ test("Overview safely renders the canonical brief, current design, recorded prog
     page.getByRole("region", { name: "Latest product design" }),
   ).toContainText("explicit primary_image preview/missing-primary-v003.png");
   await expect(
+    page.getByRole("region", { name: "Latest product design" }),
+  ).toContainText("Preview of Foundry assembly v003 only");
+  await expect(
     page.getByRole("link", { name: "Repair primary image reference" }),
   ).toHaveAttribute("href", `${widgetUrl}?tab=documents&file=versions.yaml`);
   await page
@@ -66,6 +69,13 @@ test("Overview safely renders the canonical brief, current design, recorded prog
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await page.goto(`${widgetUrl}?tab=documents&file=versions.yaml`);
+  await expect(
+    page.getByRole("heading", { name: "versions.yaml" }),
+  ).toBeVisible();
+  await expect(page.locator(".document-panel")).toContainText(
+    "Latest Foundry design",
+  );
 });
 
 test("latest without imagery never substitutes the photographed older design and exposes a meaningful inspection fallback", async ({
@@ -84,6 +94,7 @@ test("latest without imagery never substitutes the photographed older design and
     .getByRole("link", { name: "Inspect current components" })
     .click();
   await expect(page.getByLabel("Filter model version")).toHaveValue("v003");
+  await expect(page.locator(".results-caption")).toContainText("3 mesh files");
   await expect(page.locator(".group-overview")).toContainText(
     "not an assembled product",
   );
@@ -99,7 +110,7 @@ test("version-first cards preserve old file deep links, coupon labels, URL navig
   await page.goto(`${widgetUrl}?tab=models`);
   await expect(page.getByLabel("Filter model version")).toHaveValue("v003");
   await expect(page.locator(".assembly-card").first()).toContainText(
-    "Primary product",
+    "Primary inspection group",
   );
   await expect(page.locator(".model-list")).not.toContainText(
     "widget-v000.stl",
@@ -136,6 +147,26 @@ test("version-first cards preserve old file deep links, coupon labels, URL navig
   await expect(page.locator(".stl-viewport canvas")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Filter model version")).toHaveValue("v001");
+});
+
+test("review meshes remain inspectable evidence without inflating offered models or unresolved warnings", async ({
+  page,
+}) => {
+  const file = "review/v003-attempt/diagnostic.stl";
+  await page.goto(`${widgetUrl}?tab=models`);
+  await expect(page.locator(".results-caption")).toContainText("9 mesh files");
+  await expect(
+    page.locator(".model-issues").filter({ hasText: file }),
+  ).toHaveCount(0);
+  await page.goto(`${widgetUrl}?tab=assets`);
+  await page.getByRole("link", { name: "diagnostic.stl", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: file, exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Historical or diagnostic evidence; not an offered model."),
+  ).toBeVisible();
+  await expect(page.locator(".results-caption")).toContainText("9 mesh files");
 });
 
 test("advancement errors retain user input; confirmed success refreshes version-bound progress", async ({
