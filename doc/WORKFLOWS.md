@@ -56,38 +56,38 @@ separate objects. Repeated parts use quantities rather than duplicate filenames.
 Example structure (replace the digest with the actual STL hash):
 
 ```yaml
-schema_version: '1.0'
+schema_version: "1.0"
 product: sample-assembly
 groups:
-- id: sample-group
-  name: Sample Assembly
-  revision: v001
-  description: Two panels and their separate fastener.
-  package: package/v001/sample-group.3mf
-  materials:
-  - id: stone
-    name: Ash stone
-    color: '#BCB8AD'
-    material: pla
-  parts:
-  - id: panel
-    name: Panel
-    quantity: 2
-    meshes:
-    - asset: export/stl/v001/panel-stone.stl
-      material: stone
-      sha256: <64-character-lowercase-sha256>
-  - id: fastener
-    name: Fastener
-    quantity: 1
-    meshes:
-    - asset: export/stl/v001/fastener-stone.stl
-      material: stone
-      sha256: <64-character-lowercase-sha256>
-  layout:
-    spacing_mm: 6
-    margin_mm: 5
-    orientation: preserve-source
+  - id: sample-group
+    name: Sample Assembly
+    revision: v001
+    description: Two panels and their separate fastener.
+    package: package/v001/sample-group.3mf
+    materials:
+      - id: stone
+        name: Ash stone
+        color: "#BCB8AD"
+        material: pla
+    parts:
+      - id: panel
+        name: Panel
+        quantity: 2
+        meshes:
+          - asset: export/stl/v001/panel-stone.stl
+            material: stone
+            sha256: <64-character-lowercase-sha256>
+      - id: fastener
+        name: Fastener
+        quantity: 1
+        meshes:
+          - asset: export/stl/v001/fastener-stone.stl
+            material: stone
+            sha256: <64-character-lowercase-sha256>
+    layout:
+      spacing_mm: 6
+      margin_mm: 5
+      orientation: preserve-source
 ```
 
 The palette's list order defines 1-based project filament numbers, not actual
@@ -166,6 +166,16 @@ aps version create <product-directory> v002 --from v001 --dry-run
 aps version create <product-directory> v002 --from v001 --apply
 ```
 
+On version apply, APS tries current hash-verified preview evidence before
+rendering a component layout. When it reuses an existing image, the report keeps
+`kind: component-layout` for compatibility and records `source_kind` as
+`group-photo` or `legacy-montage`; neither value makes a hero/photo view proof
+of an assembled product. Reuse verifies recorded file hashes and provenance
+links, but does not reopen the `.blend`, inspect its current scene contents, or
+rerender the image. This reuse-before-render behavior supports unchanged
+high-triangle geometry; run an authored preview render separately when fresh
+visual validation is required.
+
 Mapping files explicitly set version order/primary group and resolve unknown
 STLs. For example (use the catalog's real paths and material colors):
 
@@ -185,7 +195,7 @@ meshes:
     part: coupon
     name: Fit coupon
     material: stone
-    color: '#BCB8AD'
+    color: "#BCB8AD"
     kind: coupon
 ```
 

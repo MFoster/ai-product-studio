@@ -312,6 +312,7 @@ export async function createStudioFixture() {
       });
       record("export/stl/v000/widget-v000.stl", stl);
       record("export/stl/v002/unresolved-v002.stl", stl);
+      if (slug === "widget") record("review/v003-attempt/diagnostic.stl", stl);
       await yaml(`${base}/groups.yaml`, {
         schema_version: "1.0",
         product: slug,

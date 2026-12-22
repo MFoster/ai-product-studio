@@ -389,6 +389,34 @@ test("review source provenance resolves current owned exports, not unrelated old
     }).requirements.find((item) => item.id === "previews")?.status,
     "unmet",
   );
+  write(
+    "review/v1-export.json",
+    JSON.stringify({
+      version: "older-version",
+      source: "source/model.blend",
+      source_sha256: sourceHash,
+      parts: [
+        {
+          components: [
+            {
+              stl: "export/stl/v2/model-v2.stl",
+              stl_sha256: meshHash,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.ok(
+    evaluateWorkflowReadiness(root, {
+      target: "review",
+      approval: "approval",
+    }).diagnostics?.some(
+      (item) =>
+        item.evidence === "review/v1-export.json" &&
+        /stale version/.test(item.reason),
+    ),
+  );
 });
 
 test("a checksummed old package copied into a current path cannot satisfy release readiness", async (t) => {
@@ -524,14 +552,83 @@ test("legacy mapping cannot copy success with stale selected evidence or missing
 
 test("selected malformed reports are actionable while unrelated reports and valid alternatives remain usable", async (t) => {
   const { root, write, bound } = fixture(t);
-  await bound();
-  write("review/model-v1-malformed.json", "{ invalid");
+  const group = await bound();
+  const previewFingerprint = "a".repeat(64);
+  const malformedPreview = `review/group-previews-${previewFingerprint}.json`;
+  write(
+    `preview/groups-${previewFingerprint}/${group.id}.png`,
+    "selected preview image",
+  );
+  write(malformedPreview, "{ invalid");
+  const rawSelection = `"version": "v1", "${group.parts[0].meshes[0].asset}"`;
+  write("review/source-export.json", rawSelection);
+  write("review/cad-source-export.json", rawSelection);
+  write("review/group-preview.json", `"group": "${group.id}"`);
+  write("review/model-v1-cad-audit.json", rawSelection);
+  write(
+    "review/source-export-missing-parts.json",
+    JSON.stringify({ version: "v1" }),
+  );
+  write("review/model-v1-source-malformed.json", "{ invalid");
   write(
     "review/model-v1-source.json",
     JSON.stringify({
       version: "v1",
       source: "source/model.blend",
       parts: "invalid",
+    }),
+  );
+  write(
+    "review/model-v1-export-audit.json",
+    JSON.stringify({
+      schema_version: "1.0",
+      product: "model",
+      version: "v1",
+      source: "source/model.blend",
+      parts: [
+        {
+          components: [
+            {
+              stl: group.parts[0].meshes[0].asset,
+              stl_sha256: group.parts[0].meshes[0].sha256,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  write(
+    "review/model-v1-photo-qc.json",
+    JSON.stringify({
+      schema_version: "1.0",
+      product: "model",
+      version: "v1",
+      groups: [
+        {
+          group,
+          image: "preview/v1-front.png",
+          image_sha256: "not a canonical preview report",
+        },
+      ],
+    }),
+  );
+  write(
+    "review/model-v1-staging.json",
+    JSON.stringify({ version: "v1", groups: [group], parts: "staging data" }),
+  );
+  write(
+    "review/model-v1-preview-image-qc.json",
+    JSON.stringify({
+      schema_version: "1.0",
+      product: "model",
+      version: "v1",
+      groups: [
+        {
+          group,
+          image: "preview/v1-front.png",
+          image_sha256: "not a canonical preview report",
+        },
+      ],
     }),
   );
   write(
@@ -546,8 +643,35 @@ test("selected malformed reports are actionable while unrelated reports and vali
   assert.ok(
     readiness.diagnostics?.some(
       (item) =>
-        item.evidence === "review/model-v1-malformed.json" &&
+        item.evidence === "review/model-v1-source-malformed.json" &&
         /repair or regenerate/.test(item.reason),
+    ),
+  );
+  assert.ok(
+    readiness.diagnostics?.some(
+      (item) =>
+        item.evidence === malformedPreview &&
+        /repair or regenerate/.test(item.reason),
+    ),
+  );
+  for (const evidence of [
+    "review/source-export.json",
+    "review/cad-source-export.json",
+    "review/group-preview.json",
+  ])
+    assert.ok(
+      readiness.diagnostics?.some(
+        (item) =>
+          item.evidence === evidence &&
+          /repair or regenerate/.test(item.reason),
+      ),
+      `${evidence} must use recognizable filename/raw markers to select malformed current evidence`,
+    );
+  assert.ok(
+    readiness.diagnostics?.some(
+      (item) =>
+        item.evidence === "review/source-export-missing-parts.json" &&
+        /parts must be an array/.test(item.reason),
     ),
   );
   assert.ok(
@@ -563,6 +687,18 @@ test("selected malformed reports are actionable while unrelated reports and vali
     ),
     false,
   );
+  for (const evidence of [
+    "review/model-v1-export-audit.json",
+    "review/model-v1-photo-qc.json",
+    "review/model-v1-staging.json",
+    "review/model-v1-preview-image-qc.json",
+    "review/model-v1-cad-audit.json",
+  ])
+    assert.equal(
+      readiness.diagnostics?.some((item) => item.evidence === evidence),
+      false,
+      `${evidence} must not be interpreted as canonical source or preview provenance`,
+    );
 });
 
 test("unexpected evidence scan failures surface rather than silently becoming missing evidence", async (t) => {

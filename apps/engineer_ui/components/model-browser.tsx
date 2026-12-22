@@ -63,7 +63,13 @@ export function ModelBrowser({
   const params = useSearchParams();
   const [pending, startTransition] = useTransition();
   const ordered = [...designs].sort((a, b) => b.order - a.order);
-  const entries = modelEntries(assets, groups, ordered, archivedAssets);
+  const entries = modelEntries(
+    assets,
+    groups,
+    ordered,
+    archivedAssets,
+    params.get("file"),
+  );
   const filters = {
     version: selectedModelVersion(ordered, entries, {
       version: params.get("version"),
@@ -121,8 +127,12 @@ export function ModelBrowser({
     filtered.some((entry) => entry.group?.id === group.id),
   );
   const ungrouped = filtered.filter((entry) => !entry.group);
-  const unresolved = entries.filter((entry) => !entry.group);
-  const meshCount = new Set(filtered.map((entry) => entry.asset.path)).size;
+  const unresolved = entries.filter((entry) => !entry.group && !entry.evidence);
+  const meshCount = new Set(
+    filtered
+      .filter((entry) => !entry.evidence)
+      .map((entry) => entry.asset.path),
+  ).size;
   const overviewGroup = selectedFile
     ? undefined
     : (visibleGroups.find((group) => group.id === params.get("overview")) ??
@@ -415,7 +425,7 @@ export function ModelBrowser({
                   </Link>
                   <Badge>
                     {group.id === design?.primary_group
-                      ? "Primary product"
+                      ? "Primary inspection group"
                       : (group.kind ?? "Product assembly")}
                   </Badge>
                   <p>{group.description}</p>
@@ -540,9 +550,11 @@ export function ModelBrowser({
                 <summary>
                   <Box size={14} />
                   <span>
-                    {groups.length
-                      ? "Unresolved legacy models — needs attention"
-                      : "STL models"}
+                    {ungrouped.every((entry) => entry.evidence)
+                      ? "Evidence mesh — not an offered model"
+                      : groups.length
+                        ? "Unresolved legacy models — needs attention"
+                        : "STL models"}
                     <small>{ungrouped.length} files</small>
                   </span>
                 </summary>
@@ -606,7 +618,7 @@ export function ModelBrowser({
                       scroll={false}
                     >
                       <ImageIcon size={14} />
-                      View complete model
+                      View group preview
                     </Link>
                   )}
                 </div>
@@ -659,6 +671,11 @@ export function ModelBrowser({
                     </a>
                   )}
                 </div>
+                {selected.evidence && (
+                  <p className="stl-evidence-note">
+                    Historical or diagnostic evidence; not an offered model.
+                  </p>
+                )}
                 {selected.asset.missing ? (
                   <div className="inline-error" role="alert">
                     This mesh is referenced by the group but is missing or

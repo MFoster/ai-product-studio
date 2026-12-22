@@ -12,6 +12,7 @@ import { studioRoot } from "@/lib/files";
 import { getCatalog } from "@/lib/server";
 import { assetUrl, productUrl, type Json } from "@/lib/types";
 import { loadProductBrief } from "@/lib/product-overview";
+import { modelEntries } from "@/lib/model-browser";
 import {
   getWorkflowReadiness,
   type WorkflowReadiness,
@@ -64,13 +65,21 @@ export default async function ProductPage({
         asset.format,
       ),
   );
-  const models = product.assets
-    .filter((asset) => !asset.missing && asset.format === "stl")
-    .sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+  const modelCount = new Set(
+    modelEntries(
+      product.assets,
+      product.groups,
+      product.versions,
+      product.archivedAssets,
+    )
+      .filter((entry) => !entry.asset.missing)
+      .map((entry) => entry.asset.path),
+  ).size;
   const available = [
     "product.yaml",
     "workflow.yaml",
     "assets.yaml",
+    ...(product.hasVersionsManifest ? ["versions.yaml"] : []),
     ...documents.map((asset) => asset.name),
   ];
   const selected =
@@ -161,7 +170,7 @@ export default async function ProductPage({
           >
             {item}
             {item === "findings" && <span>{product.findings.length}</span>}
-            {item === "models" && <span>{models.length}</span>}
+            {item === "models" && <span>{modelCount}</span>}
           </Link>
         ))}
       </nav>

@@ -59,6 +59,10 @@ and document previews can contain private product information.
   primary product cards, expandable older designs, and separate coupon groups.
   Each version owns its independently named complete STL set; preserved migration
   originals listed in `archived_assets` are not duplicate browse entries.
+  Unmapped export STLs remain visible and produce warnings, even when their paths
+  suggest diagnostics or their inventory marks them ineligible for release:
+  classify each by explicit group ownership or archival instead. Review STLs and
+  archived exports remain inspectable evidence, not offered models.
   Named groups and physical parts show quantities, revision,
   material/color metadata, package layout, and complete-group 3MF downloads.
   URL-backed version, group, material, and search filters preserve shareable views.

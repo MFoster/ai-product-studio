@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { stringify } from "yaml";
 import { loadCatalog, readDocument } from "../lib/catalog";
 import { FileAccessError, openAsset, safePath } from "../lib/files";
+import { filterModels, modelEntries } from "../lib/model-browser";
 import { GET as getAsset } from "../app/api/assets/route";
 import { GET as verifyAsset } from "../app/api/verify/route";
 import { meshContent, meshHash, modelGroup } from "./fixtures/model-group";
@@ -145,6 +146,206 @@ test("missing explicit version primary images stay visible in catalog assets and
         finding.severity === "error",
     ),
   );
+});
+
+test("only unowned exports need version mapping; review evidence stays inventoried and export problems remain visible", async (t) => {
+  const { root, put } = await fixture(t);
+  const review = "review/v004-attempt/raw.stl";
+  const untracked = "export/stl/v004/untracked-v004.stl";
+  const missing = "export/stl/v004/missing-v004.stl";
+  const archived = "export/stl/v004/archived-v004.stl";
+  for (const name of [review, untracked, archived])
+    await put(`${productBase}/${name}`, meshContent, true);
+  await put(`${productBase}/versions.yaml`, {
+    schema_version: "1.0",
+    product: "widget",
+    versions: [
+      {
+        id: "v004",
+        name: "Fourth",
+        order: 4,
+        groups: ["assembly"],
+        primary_group: "assembly",
+      },
+    ],
+    archived_assets: [archived],
+  });
+  await put(`${productBase}/assets.yaml`, {
+    product: "widget",
+    assets: [review, missing, archived].map((name) => ({
+      path: name,
+      size_bytes: Buffer.byteLength(meshContent),
+      sha256: meshHash,
+      release_eligible: false,
+    })),
+  });
+  const product = (await loadCatalog(root)).products[0];
+  const messages = product.findings.map((finding) => finding.message);
+  assert.equal(product.hasVersionsManifest, true);
+  assert.equal(
+    product.assets.find((asset) => asset.name === review)?.tracked,
+    true,
+  );
+  assert.ok(
+    !messages.some((message) =>
+      message.includes("Not inventoried: versions.yaml"),
+    ),
+  );
+  assert.ok(
+    !messages.some(
+      (message) =>
+        message.includes(`Unresolved STL`) && message.includes(review),
+    ),
+  );
+  assert.ok(
+    !messages.some(
+      (message) =>
+        message.includes(`Unresolved STL`) && message.includes(archived),
+    ),
+  );
+  for (const name of [untracked, missing])
+    assert.ok(
+      messages.some(
+        (message) =>
+          message.includes("Unresolved STL") && message.includes(name),
+      ),
+    );
+  assert.ok(
+    messages.some((message) =>
+      message.includes(`Not inventoried: ${untracked}`),
+    ),
+  );
+  assert.ok(
+    messages.some((message) =>
+      message.includes(`Missing or inaccessible asset: ${missing}`),
+    ),
+  );
+});
+
+test("explicit archival excludes diagnostic exports while unmapped exports remain visible and current models stay at 47", async (t) => {
+  const { root, put } = await fixture(t);
+  const meshes = Array.from({ length: 47 }, (_, index) => ({
+    asset: `export/stl/v004/component-${index}.stl`,
+    material: "stone",
+    sha256: meshHash,
+  }));
+  const group = {
+    ...modelGroup(),
+    revision: "v004",
+    parts: [{ ...modelGroup().parts[0], meshes }],
+  };
+  const archived = [
+    "export/stl/v002/diagnostics/rejected/mesh.stl",
+    "export/stl/v002/gmsh-attempt-01/mesh.stl",
+    "export/stl/v004-oriented/mesh.stl",
+  ];
+  const unmapped = [
+    "export/stl/v002/diagnostics/untracked.stl",
+    "export/stl/v002/gmsh-attempt-02/tracked.stl",
+  ];
+  const review = "review/v004-attempt/diagnostic.stl";
+  for (const name of [
+    ...meshes.map((mesh) => mesh.asset),
+    ...archived,
+    ...unmapped,
+    review,
+  ])
+    await put(`${productBase}/${name}`, meshContent, true);
+  await put(`${productBase}/groups.yaml`, {
+    product: "widget",
+    groups: [group],
+  });
+  await put(`${productBase}/versions.yaml`, {
+    schema_version: "1.0",
+    product: "widget",
+    versions: [
+      {
+        id: "v004",
+        name: "Current",
+        order: 4,
+        groups: [group.id],
+        primary_group: group.id,
+      },
+    ],
+    archived_assets: archived,
+  });
+  await put(`${productBase}/assets.yaml`, {
+    product: "widget",
+    groups: [group],
+    assets: [unmapped[1], ...archived, review].map((name) => ({
+      path: name,
+      size_bytes: Buffer.byteLength(meshContent),
+      sha256: meshHash,
+      release_eligible: false,
+    })),
+  });
+
+  const product = (await loadCatalog(root)).products[0];
+  const warnings = product.findings.filter((finding) =>
+    finding.message.includes("Unresolved STL"),
+  );
+  for (const name of unmapped)
+    assert.ok(
+      warnings.some(
+        (finding) =>
+          finding.severity === "warning" && finding.message.includes(name),
+      ),
+      name,
+    );
+  for (const name of [...archived, review])
+    assert.ok(
+      !warnings.some((finding) => finding.message.includes(name)),
+      name,
+    );
+  assert.ok(
+    product.findings.some((finding) =>
+      finding.message.includes(`Not inventoried: ${unmapped[0]}`),
+    ),
+  );
+
+  const current = (selected?: string) =>
+    filterModels(
+      modelEntries(
+        product.assets,
+        product.groups,
+        product.versions,
+        product.archivedAssets,
+        selected,
+      ),
+      { version: "v004", group: "", material: "", q: "" },
+    );
+  const countOffered = (selected?: string) =>
+    new Set(
+      current(selected)
+        .filter((entry) => !entry.evidence)
+        .map((entry) => entry.asset.path),
+    ).size;
+  assert.equal(countOffered(), 47);
+  for (const name of [archived[2], review]) {
+    assert.equal(
+      current(name).find((entry) => entry.asset.name === name)?.evidence,
+      true,
+    );
+    assert.equal(countOffered(name), 47);
+  }
+  const entries = modelEntries(
+    product.assets,
+    product.groups,
+    product.versions,
+    product.archivedAssets,
+  );
+  for (const name of unmapped) {
+    const entry = entries.find((item) => item.asset.name === name);
+    assert.ok(entry && !entry.group && !entry.evidence, name);
+    const handle = await openAsset(root, entry.asset.path);
+    try {
+      assert.equal(await handle.readFile("utf8"), meshContent);
+    } finally {
+      await handle.close();
+    }
+  }
+  for (const name of [...archived, review])
+    assert.ok(!entries.some((entry) => entry.asset.name === name), name);
 });
 
 test("authoritative groups override stale inventory metadata and retain named parts and quantities", async (t) => {

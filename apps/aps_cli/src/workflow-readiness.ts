@@ -228,6 +228,132 @@ function currentPackage(productDir: string, group: AssetGroup): boolean {
     return false;
   }
 }
+type EvidenceReportKind = {
+  sourceExport: boolean;
+  preview: boolean;
+};
+function evidenceReportKind(
+  report: string,
+  data: unknown,
+  content = "",
+): EvidenceReportKind {
+  const name = path.posix.basename(report, ".json").toLowerCase();
+  const diagnosticName =
+    /(?:^|[-_.])(?:audit|qc|photo(?:s)?|staging|stage|cad|mesh)(?:$|[-_.])/.test(
+      name,
+    );
+  const hardDiagnosticName =
+    /(?:^|[-_.])(?:audit|qc|photo(?:s)?|staging|stage)(?:$|[-_.])/.test(name);
+  const sourceExportName = /(?:^|[-_.])source[-_.]export(?:$|[-_.])/.test(name);
+  const groupPreviewName = /(?:^|[-_.])group[-_.]previews?(?:$|[-_.])/.test(
+    name,
+  );
+  const sourceExportMarker =
+    /["'](?:report_type|kind|type)["']\s*:\s*["'](?:source[-_]export|canonical[-_]source[-_]export)["']/i.test(
+      content,
+    );
+  const previewMarker =
+    /["'](?:report_type|kind|type)["']\s*:\s*["'](?:preview|group[-_]preview)["']/i.test(
+      content,
+    );
+  const value =
+    data !== null && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : undefined;
+  const mappedParts =
+    Array.isArray(value?.parts) &&
+    value.parts.some(
+      (part) =>
+        part !== null &&
+        typeof part === "object" &&
+        !Array.isArray(part) &&
+        Array.isArray((part as Record<string, unknown>).components) &&
+        ((part as Record<string, unknown>).components as unknown[]).some(
+          (component) =>
+            component !== null &&
+            typeof component === "object" &&
+            !Array.isArray(component) &&
+            typeof (component as Record<string, unknown>).stl === "string",
+        ),
+    );
+  const declaredSourceExport =
+    value?.report_type === "source-export" ||
+    value?.kind === "source-export" ||
+    value?.type === "source-export" ||
+    (!diagnosticName &&
+      value?.schema_version === "1.0" &&
+      typeof value.product === "string" &&
+      mappedParts &&
+      ("source" in value || "source_sha256" in value));
+  const renderedGroups =
+    !diagnosticName &&
+    value?.schema_version === "1.0" &&
+    typeof value.product === "string" &&
+    Array.isArray(value?.groups) &&
+    value.groups.some(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        (item as Record<string, unknown>).group !== null &&
+        typeof (item as Record<string, unknown>).group === "object" &&
+        (typeof (item as Record<string, unknown>).image === "string" ||
+          "image_sha256" in (item as Record<string, unknown>) ||
+          "kind" in (item as Record<string, unknown>) ||
+          "render_kind" in (item as Record<string, unknown>)),
+    );
+  return {
+    sourceExport:
+      declaredSourceExport ||
+      sourceExportMarker ||
+      (sourceExportName && !hardDiagnosticName) ||
+      (!diagnosticName && /(?:^|[-_.])(?:source|export)(?:$|[-_.])/.test(name)),
+    preview:
+      value?.report_type === "preview" ||
+      value?.kind === "preview" ||
+      value?.type === "preview" ||
+      previewMarker ||
+      (groupPreviewName && !hardDiagnosticName) ||
+      (!diagnosticName &&
+        /(?:^|[-_.])(?:group-)?previews?(?:$|[-_.])/.test(name)) ||
+      renderedGroups,
+  };
+}
+function rawTextSelectsVersion(
+  content: string,
+  version: { id: string; groups: string[]; primary_image?: string },
+  meshes: { asset: string; source?: { asset: string } }[],
+): boolean {
+  return (
+    [version.id, ...version.groups].some((identity) =>
+      content.includes(identity),
+    ) ||
+    meshes.some(
+      (mesh) =>
+        content.includes(mesh.asset) ||
+        (mesh.source && content.includes(mesh.source.asset)),
+    ) ||
+    !!(version.primary_image && content.includes(version.primary_image))
+  );
+}
+function selectedPreviewReportByPath(
+  productDir: string,
+  report: string,
+  groups: AssetGroup[],
+  inventory: ReturnType<typeof loadAssets> | null,
+): boolean {
+  const fingerprint = /^group-previews-([a-f0-9]{64})\.json$/i.exec(
+    path.posix.basename(report),
+  )?.[1];
+  if (!fingerprint) return false;
+  return groups.some((group) => {
+    const image = `preview/groups-${fingerprint}/${group.id}.png`;
+    return (
+      existsSync(path.join(productDir, image)) ||
+      inventory?.assets.some((asset) => asset.path === image)
+    );
+  });
+}
 export function versionEvidence(
   productDir: string,
   workflow: Workflow,
@@ -311,18 +437,11 @@ export function versionEvidence(
   const sourceCoverage = new Set<string>();
   for (const report of files(productDir, "review", ".json")) {
     const content = readFileSync(path.join(productDir, report), "utf8");
-    const selected =
-      [version.id, ...version.groups].some(
-        (id) =>
-          new RegExp(`(?:^|[/_.-])${id}(?:$|[/_.-])`).test(report) ||
-          new RegExp(`"(?:id|version)"\\s*:\\s*"${id}"`).test(content),
+    const selectedByName =
+      [version.id, ...version.groups].some((id) =>
+        new RegExp(`(?:^|[/_.-])${id}(?:$|[/_.-])`).test(report),
       ) ||
-      meshes.some(
-        (mesh) =>
-          content.includes(mesh.asset) ||
-          (mesh.source && content.includes(mesh.source.asset)),
-      ) ||
-      !!(version.primary_image && content.includes(version.primary_image));
+      selectedPreviewReportByPath(productDir, report, result.groups, inventory);
     const problem = (reason: string) =>
       result.diagnostics.push({
         reason: `${report}: ${reason}`,
@@ -335,19 +454,51 @@ export function versionEvidence(
       data = JSON.parse(content);
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
-      if (selected)
+      const kind = evidenceReportKind(report, undefined, content);
+      if (
+        (selectedByName ||
+          ((kind.sourceExport || kind.preview) &&
+            rawTextSelectsVersion(content, version, meshes))) &&
+        (kind.sourceExport || kind.preview)
+      )
         problem(
           `malformed selected-version JSON; repair or regenerate the report (${error.message})`,
         );
       continue;
     }
+    const kind = evidenceReportKind(report, data);
+    if (!kind.sourceExport && !kind.preview) continue;
+    const selected =
+      selectedByName ||
+      (record(data) &&
+        ((data.version === version.id && (kind.sourceExport || kind.preview)) ||
+          (Array.isArray(data.groups) &&
+            data.groups.some(
+              (item) =>
+                record(item) &&
+                record(item.group) &&
+                version.groups.includes(String(item.group.id)),
+            )) ||
+          (kind.sourceExport &&
+            meshes.some(
+              (mesh) =>
+                content.includes(mesh.asset) ||
+                (mesh.source && content.includes(mesh.source.asset)),
+            )) ||
+          (version.primary_image && content.includes(version.primary_image))));
     if (!record(data)) {
       if (selected)
         problem("selected-version report must be a JSON object; regenerate it");
       continue;
     }
-    if (data.version && data.version !== version.id) continue;
-    if (Array.isArray(data.parts)) {
+    if (data.version && data.version !== version.id) {
+      if (selected)
+        problem(
+          `report identifies stale version ${String(data.version)}; regenerate it for ${version.id}`,
+        );
+      continue;
+    }
+    if (kind.sourceExport && Array.isArray(data.parts)) {
       const mappings = data.parts.flatMap((part) =>
         record(part) && Array.isArray(part.components)
           ? part.components.filter(record)
@@ -390,12 +541,13 @@ export function versionEvidence(
           }
         }
       }
-    } else if (selected && "parts" in data)
+    } else if (kind.sourceExport && selected)
       problem(
         "selected source-export parts must be an array; regenerate the report",
       );
+    if (!kind.preview) continue;
     if (!Array.isArray(data.groups)) {
-      if (selected && "groups" in data)
+      if (selected)
         problem(
           "selected preview groups must be an array; regenerate the report",
         );
@@ -416,7 +568,13 @@ export function versionEvidence(
       }
       const snapshot = item.group;
       const group = result.groups.find((g) => g.id === snapshot.id);
-      if (!group || (item.version && item.version !== version.id)) continue;
+      if (!group) continue;
+      if (item.version && item.version !== version.id) {
+        problem(
+          `preview for ${group.id} identifies stale version ${String(item.version)}; regenerate it`,
+        );
+        continue;
+      }
       if (!isDeepStrictEqual(group, item.group)) {
         problem(`snapshot for ${group.id} is stale; regenerate this preview`);
         continue;

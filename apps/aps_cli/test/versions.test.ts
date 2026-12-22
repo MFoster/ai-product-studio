@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -18,16 +19,27 @@ import {
   createVariant,
   initialize,
 } from "../src/scaffolding.js";
-import { loadAssets, loadVersions, loadWorkflow } from "../src/manifests.js";
+import {
+  loadAssets,
+  loadVersions,
+  loadWorkflow,
+  type AssetGroup,
+} from "../src/manifests.js";
 import { loadGroups, verifyGroups } from "../src/groups.js";
 import { hash } from "../src/legacy-assets.js";
 import { verifyAssetManifest } from "../src/assets.js";
+import { buildPackages } from "../src/packages.js";
+import {
+  findVerifiedPreviewFallback,
+  generateGroupPreviews,
+} from "../src/previews.js";
 import {
   createVersion,
   migrateVersions,
   planVersionMigration,
   planVersionCreation,
 } from "../src/versions.js";
+import { activateVersion } from "../src/workflow.js";
 import {
   commandOptions,
   completionCandidates,
@@ -76,7 +88,7 @@ function fixture(t: TestContext) {
   const asset = "export/stl/body.stl";
   mkdirSync(path.join(product, "export/stl"), { recursive: true });
   writeFileSync(path.join(product, asset), stl);
-  const group = {
+  const group: AssetGroup = {
     id: "assembly",
     name: "Assembly",
     revision: "v001",
@@ -102,6 +114,72 @@ function fixture(t: TestContext) {
     stringify({ schema_version: "1.0", product: "model", groups: [group] }),
   );
   return { root, product, group, asset, stl };
+}
+
+function highTriangleCubeStl(subdivisions: number): Buffer {
+  const triangleCount = 12 * subdivisions ** 2;
+  const data = Buffer.alloc(84 + triangleCount * 50);
+  data.writeUInt32LE(triangleCount, 80);
+  const side = subdivisions * 0.05;
+  const writePoint = (face: number, u: number, v: number, offset: number) => {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    switch (face) {
+      case 0:
+        x = side;
+        y = u * 0.05;
+        z = v * 0.05;
+        break;
+      case 1:
+        y = v * 0.05;
+        z = u * 0.05;
+        break;
+      case 2:
+        x = v * 0.05;
+        y = side;
+        z = u * 0.05;
+        break;
+      case 3:
+        x = u * 0.05;
+        z = v * 0.05;
+        break;
+      case 4:
+        x = u * 0.05;
+        y = v * 0.05;
+        z = side;
+        break;
+      default:
+        x = v * 0.05;
+        y = u * 0.05;
+    }
+    data.writeFloatLE(x, offset);
+    data.writeFloatLE(y, offset + 4);
+    data.writeFloatLE(z, offset + 8);
+  };
+  const writeTriangle = (
+    face: number,
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    u2: number,
+    v2: number,
+  ) => {
+    writePoint(face, u0, v0, offset + 12);
+    writePoint(face, u1, v1, offset + 24);
+    writePoint(face, u2, v2, offset + 36);
+    offset += 50;
+  };
+  let offset = 84;
+  for (let face = 0; face < 6; face++)
+    for (let u = 0; u < subdivisions; u++)
+      for (let v = 0; v < subdivisions; v++) {
+        writeTriangle(face, u, v, u + 1, v, u + 1, v + 1);
+        writeTriangle(face, u, v, u + 1, v + 1, u, v + 1);
+      }
+  assert.equal(offset, data.length);
+  return data;
 }
 
 test("migration and version creation preserve complete mesh sets, provenance, originals and releases", async (t) => {
@@ -131,6 +209,60 @@ test("migration and version creation preserve complete mesh sets, provenance, or
   )!;
   assert.equal(archived.role, "archived-version-original");
   assert.equal(archived.release_eligible, false);
+  const currentGroup = loadGroups(product).find(
+    (group) => group.revision === "v001",
+  )!;
+  const currentPreview = (
+    await generateGroupPreviews(product, [currentGroup])
+  )[0];
+  const authoredImage = "preview/authored/v001.png";
+  mkdirSync(path.dirname(path.join(product, authoredImage)), {
+    recursive: true,
+  });
+  copyFileSync(
+    path.join(product, currentPreview),
+    path.join(product, authoredImage),
+  );
+  const renderScene = "source/render.blend";
+  mkdirSync(path.dirname(path.join(product, renderScene)), {
+    recursive: true,
+  });
+  writeFileSync(path.join(product, renderScene), "render source");
+  const sceneHash = hash(path.join(product, renderScene));
+  const imageHash = hash(path.join(product, authoredImage));
+  writeFileSync(
+    path.join(product, "review/group-photos-v001.json"),
+    JSON.stringify({
+      product: "model",
+      shoot_scene: renderScene,
+      shoot_sha256: sceneHash,
+      resolution: [
+        readFileSync(path.join(product, authoredImage)).readUInt32BE(16),
+        readFileSync(path.join(product, authoredImage)).readUInt32BE(20),
+      ],
+      groups: [
+        {
+          group: currentGroup,
+          instances: currentGroup.parts[0].quantity,
+          objects: Array.from(
+            { length: currentGroup.parts[0].quantity },
+            () => ({
+              part: currentGroup.parts[0].id,
+              asset: currentGroup.parts[0].meshes[0].asset,
+              sha256: currentGroup.parts[0].meshes[0].sha256,
+            }),
+          ),
+          views: [
+            {
+              view: "hero",
+              image: authoredImage,
+              sha256: imageHash,
+            },
+          ],
+        },
+      ],
+    }),
+  );
   const creationDry = await createVersion(product, "v002", { from: "v001" });
   assert.equal(creationDry.applied, false);
   assert.equal(
@@ -148,6 +280,26 @@ test("migration and version creation preserve complete mesh sets, provenance, or
   });
   assert.equal(creation.applied, true);
   assert.deepEqual(creationDry.previews, creation.previews);
+  const clonedPreview = creation.previews.find((preview) =>
+    preview.includes("assembly-v002"),
+  )!;
+  const clonedPreviewFingerprint = clonedPreview
+    .split("/")[1]
+    .slice("groups-".length);
+  const clonedPreviewReport = JSON.parse(
+    readFileSync(
+      path.join(
+        product,
+        `review/group-previews-${clonedPreviewFingerprint}.json`,
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    clonedPreviewReport.renderer,
+    "aps-authored-layout-hash-reuse-v1",
+  );
+  assert.equal(hash(path.join(product, clonedPreview)), imageHash);
   const groups = loadGroups(product);
   assert.equal(groups.length, 2);
   const first = groups[0].parts[0].meshes[0];
@@ -199,6 +351,225 @@ test("migration and version creation preserve complete mesh sets, provenance, or
   assert.deepEqual(third.source, { asset, sha256: originalHash });
   assert.equal(third.asset, "export/stl/v003/body-v003.stl");
   assert.equal(hash(path.join(product, third.asset)), originalHash);
+});
+
+test("successive version applies preserve high-triangle geometry through verified preview lineage", async (t) => {
+  const { root, product, group: templateGroup } = fixture(t);
+  const [templatePreview] = await generateGroupPreviews(product, [
+    templateGroup,
+  ]);
+  const sourceImage = readFileSync(path.join(product, templatePreview));
+  const group = structuredClone(templateGroup);
+  group.id = "harmonic-drive-v005";
+  group.name = "Harmonic drive";
+  group.revision = "v005";
+  group.package = "package/v005/harmonic-drive-v005.3mf";
+  group.parts[0].quantity = 1;
+  const meshAsset = "export/stl/v005/harmonic-drive-v005.stl";
+  mkdirSync(path.dirname(path.join(product, meshAsset)), { recursive: true });
+  writeFileSync(path.join(product, meshAsset), highTriangleCubeStl(409));
+  const meshHash = hash(path.join(product, meshAsset));
+  group.parts[0].meshes[0] = {
+    asset: meshAsset,
+    material: "body",
+    sha256: meshHash,
+  };
+  writeFileSync(
+    path.join(product, "groups.yaml"),
+    stringify({ schema_version: "1.0", product: "model", groups: [group] }),
+  );
+  writeFileSync(
+    path.join(product, "versions.yaml"),
+    stringify({
+      schema_version: "1.0",
+      product: "model",
+      versions: [
+        {
+          id: "v005",
+          name: "High-triangle fixture",
+          order: 5,
+          groups: [group.id],
+          primary_group: group.id,
+        },
+      ],
+    }),
+  );
+  await buildPackages(root, product, group.id);
+  activateVersion(product, "v005");
+  const workflow = loadWorkflow(product);
+  workflow.version_states!.v005.physical_print_status = "passed";
+  workflow.version_states!.v005.approvals.review = "review/evidence.md";
+  writeFileSync(path.join(product, "workflow.yaml"), stringify(workflow));
+
+  const imagePath = "preview/authored/harmonic-drive.png";
+  mkdirSync(path.dirname(path.join(product, imagePath)), { recursive: true });
+  copyFileSync(
+    path.join(product, templatePreview),
+    path.join(product, imagePath),
+  );
+  const imageHash = hash(path.join(product, imagePath));
+  const scenePath = "source/harmonic-drive-photo.blend";
+  mkdirSync(path.dirname(path.join(product, scenePath)), { recursive: true });
+  writeFileSync(path.join(product, scenePath), "verified fixture scene");
+  const sceneHash = hash(path.join(product, scenePath));
+  const photoReportPath = "review/group-photos-harmonic-drive.json";
+  writeFileSync(
+    path.join(product, photoReportPath),
+    JSON.stringify({
+      product: "model",
+      shoot_scene: scenePath,
+      shoot_sha256: sceneHash,
+      resolution: [sourceImage.readUInt32BE(16), sourceImage.readUInt32BE(20)],
+      groups: [
+        {
+          scene: group.id,
+          group,
+          instances: 1,
+          objects: [
+            {
+              part: group.parts[0].id,
+              asset: meshAsset,
+              sha256: meshHash,
+            },
+          ],
+          views: [{ image: imagePath, sha256: imageHash }],
+        },
+      ],
+    }),
+  );
+  const sceneQcPath = "review/harmonic-drive-scene-qc.json";
+  writeFileSync(
+    path.join(product, sceneQcPath),
+    JSON.stringify({
+      status: "PASS",
+      shoot_scene_opened: true,
+      source_geometry_colors_scale: "UNCHANGED",
+    }),
+  );
+  const imageQcPath = "review/harmonic-drive-image-qc.json";
+  writeFileSync(
+    path.join(product, imageQcPath),
+    JSON.stringify({
+      images: [
+        {
+          image: imagePath,
+          dimensions: [
+            sourceImage.readUInt32BE(16),
+            sourceImage.readUInt32BE(20),
+          ],
+          sha256: imageHash,
+        },
+      ],
+    }),
+  );
+  const legacyReportPath = "review/group-previews-harmonic-drive.json";
+  writeFileSync(
+    path.join(product, legacyReportPath),
+    JSON.stringify({
+      schema_version: "1.0",
+      product: "model",
+      renderer: "verified-legacy-flat-lay-montage-v1",
+      groups: [
+        {
+          group,
+          kind: "component-layout",
+          parts: group.parts.map(({ id, name, quantity }) => ({
+            id,
+            name,
+            quantity,
+          })),
+          mesh_hashes: { [meshAsset]: meshHash },
+          image: imagePath,
+          image_sha256: imageHash,
+          width: sourceImage.readUInt32BE(16),
+          height: sourceImage.readUInt32BE(20),
+          legacy_photo_provenance: {
+            report: photoReportPath,
+            report_sha256: hash(path.join(product, photoReportPath)),
+            scene: group.id,
+            shoot_scene: scenePath,
+            shoot_sha256: sceneHash,
+            qc: {
+              [sceneQcPath]: hash(path.join(product, sceneQcPath)),
+              [imageQcPath]: hash(path.join(product, imageQcPath)),
+            },
+            images: { [imagePath]: imageHash },
+          },
+        },
+      ],
+    }),
+  );
+
+  const qualify = (version: string) => {
+    const current = loadWorkflow(product);
+    current.version_states![version].physical_print_status = "passed";
+    current.version_states![version].approvals.review = "review/evidence.md";
+    writeFileSync(path.join(product, "workflow.yaml"), stringify(current));
+  };
+  const first = await createVersion(product, "v006", {
+    from: "v005",
+    apply: true,
+    root,
+  });
+  assert.equal(first.applied, true);
+  const successorPreview = first.previews.find((preview) =>
+    preview.endsWith("/harmonic-drive-v005-v006.png"),
+  )!;
+  const successorFingerprint = successorPreview
+    .split("/")[1]
+    .slice("groups-".length);
+  const successorReportPath = `review/group-previews-${successorFingerprint}.json`;
+  const successorReport = JSON.parse(
+    readFileSync(path.join(product, successorReportPath), "utf8"),
+  );
+  assert.equal(successorReport.renderer, "aps-authored-layout-hash-reuse-v1");
+  assert.equal(successorReport.schema_version, "1.0");
+  assert.equal(successorReport.groups[0].kind, "component-layout");
+  assert.equal(successorReport.groups[0].source_kind, "group-photo");
+  assert.match(successorReport.status, /does not prove assembly/);
+  assert.equal(successorReport.groups[0].source_report, photoReportPath);
+
+  qualify("v006");
+  const second = await createVersion(product, "v007", {
+    from: "v006",
+    apply: true,
+    root,
+  });
+  assert.equal(second.applied, true);
+  const thirdSuccessorPreview = second.previews.find((preview) =>
+    preview.endsWith("/harmonic-drive-v005-v006-v007.png"),
+  )!;
+  const thirdFingerprint = thirdSuccessorPreview
+    .split("/")[1]
+    .slice("groups-".length);
+  const thirdReport = JSON.parse(
+    readFileSync(
+      path.join(product, `review/group-previews-${thirdFingerprint}.json`),
+      "utf8",
+    ),
+  );
+  assert.equal(thirdReport.groups[0].source_report, successorReportPath);
+  assert.equal(thirdReport.groups[0].source_kind, "group-photo");
+  assert.equal(
+    hash(path.join(product, "export/stl/v005/harmonic-drive-v005.stl")),
+    meshHash,
+  );
+  assert.equal(
+    hash(path.join(product, "export/stl/v006/harmonic-drive-v006.stl")),
+    meshHash,
+  );
+  assert.equal(
+    hash(path.join(product, "export/stl/v007/harmonic-drive-v007.stl")),
+    meshHash,
+  );
+  const staleSuccessor = structuredClone(
+    loadGroups(product).find((candidate) => candidate.revision === "v007")!,
+  );
+  staleSuccessor.id = `${staleSuccessor.id}-v008`;
+  staleSuccessor.revision = "v008";
+  staleSuccessor.package = "package/v008/harmonic-drive-v008.3mf";
+  writeFileSync(path.join(product, scenePath), "stale photo scene");
+  assert.equal(findVerifiedPreviewFallback(product, staleSuccessor), undefined);
 });
 
 test("unknown STLs require explicit purpose, material and version mappings before any mutation", async (t) => {
